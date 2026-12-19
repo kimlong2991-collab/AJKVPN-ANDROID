@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Flag of Cambodia: blue / red / blue bands with Angkor Wat in white -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="16dp"
+    android:viewportWidth="60" android:viewportHeight="40">
+    <path android:fillColor="#032EA1" android:pathData="M0,0h60v40H0z" />
+    <path android:fillColor="#E00025" android:pathData="M0,10h60v20H0z" />
+    <!-- terraces -->
+    <path android:fillColor="#FFFFFF" android:pathData="M14,28h32v-2H43v-2H17v2H14z" />
+    <!-- gallery -->
+    <path android:fillColor="#FFFFFF" android:pathData="M19,24v-3h22v3z" />
+    <!-- three front towers: left, centre, right -->
+    <path android:fillColor="#FFFFFF" android:pathData="M19.5,21v-3l1,-1v-1.500l1,-2l1,2V17l1,1v3z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M26.5,21v-5l1.200,-1.200v-2l1,-0.800l1.300,-3l1.300,3l1,0.800v2L33.500,16v5z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M36.5,21v-3l1,-1v-1.500l1,-2l1,2V17l1,1v3z" />
+    <path android:fillColor="#E00025" android:pathData="M29,24v-2.200a1,1.200 0,0 1,2 0V24z" />
+</vector>

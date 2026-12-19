@@ -1,0 +1,831 @@
+package com.ajkvpn.kh
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.VpnService
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.ajkvpn.kh.core.AjkClient
+import com.ajkvpn.kh.core.DataPlane
+import com.ajkvpn.kh.core.NetStack
+import com.ajkvpn.kh.core.Profile
+import com.ajkvpn.kh.core.Routes
+import com.ajkvpn.kh.core.RustPlane
+import com.ajkvpn.kh.core.LocalSocks
+import com.ajkvpn.kh.core.HevTunnel
+import com.ajkvpn.kh.core.ShareProxy
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+
+/**
+ * Full-device VPN. Android's TUN device feeds a userspace TCP/IP stack: the Rust core ([RustPlane], libajkcore.so)
+ * when it loads, else the Java [NetStack]; every flow is carried
+ * through an AJK tunnel (WebSocket, XHTTP or AJKDNS; TLS except on DNS).
+ */
+class AjkVpnService : VpnService() {
+
+    companion object {
+        /** The running service (null when AJKVPN is not connected): its protect() lets a socket bypass the tunnel. */
+        @Volatile var instance: AjkVpnService? = null
+
+        private const val VDNS = "10.233.0.1"      // virtual DNS address answered by the server (ws / xhttp)
+        const val ACTION_START = "com.ajkvpn.kh.START"
+        const val ACTION_STOP = "com.ajkvpn.kh.STOP"
+        const val EXTRA_ID = "server_id"
+        private const val CHANNEL = "vpn_status"
+        private const val NOTIF_ID = 1
+
+        fun start(ctx: Context, serverId: String) {
+            val i = Intent(ctx, AjkVpnService::class.java).setAction(ACTION_START).putExtra(EXTRA_ID, serverId)
+            ContextCompat.startForegroundService(ctx, i)
+        }
+
+        fun stop(ctx: Context) {
+            ctx.startService(Intent(ctx, AjkVpnService::class.java).setAction(ACTION_STOP))
+        }
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val lock = Any()
+    private var session = 0                       // increments on every start; stale workers compare against it
+    private var pfd: ParcelFileDescriptor? = null
+    private var stack: DataPlane? = null
+    private var client: AjkClient? = null
+    private var share: ShareProxy? = null         // hotspot guests
+    @Volatile private var running = false
+    private var serverName = ""
+
+    // ---- network change watch: sockets of the old network hang for minutes, so tunnels are rebuilt at once.
+    // A "change" is: another default network (Wi-Fi <-> mobile), the network coming back after it was lost (airplane mode,
+    // no signal), or the same network getting another IPv4 address (mobile data re-attach, 4G <-> 5G, DHCP renew).
+    // The last one fired no callback before, so the tunnels stayed on a dead address and everything crawled until the
+    // VPN was reconnected or airplane mode toggled.
+    private var netCb: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var curNet: Network? = null
+    @Volatile private var curAddrs: Set<String> = emptySet()
+    @Volatile private var netLost = false
+    private var lastNetReset = 0L
+
+    private fun registerNetWatch() {
+        startWatchdog()
+        if (Build.VERSION.SDK_INT < 24 || netCb != null) return
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    val prev = curNet
+                    curNet = network
+                    setUnderlying(network)
+                    if ((prev != null && prev != network) || netLost) {
+                        netLost = false
+                        curAddrs = emptySet()                   // the new network's addresses arrive next, not a second change
+                        networkChanged(true)
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    if (network == curNet) {
+                        curNet = null
+                        netLost = true
+                        setUnderlying(null)
+                    }
+                }
+
+                override fun onLinkPropertiesChanged(network: Network, lp: android.net.LinkProperties) {
+                    if (network != curNet) return
+                    // IPv4 only: IPv6 privacy addresses rotate on their own and must not reset anything
+                    val now = lp.linkAddresses.mapNotNull { la -> (la.address as? java.net.Inet4Address)?.hostAddress }.toSet()
+                    val old = curAddrs
+                    curAddrs = now
+                    if (old.isNotEmpty() && now.isNotEmpty() && old != now) networkChanged(true)
+                }
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            netCb = cb
+        } catch (ignored: Exception) { }
+    }
+
+    /** Tells Android which real network carries the VPN: correct metered / bandwidth info and network validation for apps. */
+    private fun setUnderlying(n: Network?) {
+        if (Build.VERSION.SDK_INT < 22) return
+        try { setUnderlyingNetworks(if (n == null) null else arrayOf(n)) } catch (ignored: Exception) { }
+    }
+
+    // ---- watchdog: recovery when no callback comes. Android 5 / 6 have no default-network callback, and some phones
+    // miss events (carrier re-attach, VoLTE call, 4G <-> 5G). Every 2 s: (1) the phone's IPv4 addresses changed ->
+    // rebuild the tunnels; (2) for 15 s nothing came back while apps only trickled out retries (4-64 KB: lookups,
+    // connection attempts) -> the path is dead, rebuild. A real upload sends far more and is never cut.
+    @Volatile private var watchdog: Thread? = null
+
+    private fun startWatchdog() {
+        if (watchdog != null) return
+        val t = Thread({
+            val me = Thread.currentThread()
+            var addrs = localIpv4()
+            var lastUp = -1L
+            var lastDown = -1L
+            var stallSince = 0L
+            var upAtStall = 0L
+            while (watchdog === me) {
+                try { Thread.sleep(2000) } catch (e: InterruptedException) { break }
+                if (!running || VpnState.status != Status.CONNECTED) { lastUp = -1L; lastDown = -1L; stallSince = 0L; continue }
+                val nowAddrs = localIpv4()
+                if (addrs.isNotEmpty() && nowAddrs.isNotEmpty() && nowAddrs != addrs) {
+                    addrs = nowAddrs
+                    stallSince = 0L
+                    networkChanged(true)
+                    continue
+                }
+                if (nowAddrs.isNotEmpty()) addrs = nowAddrs
+                val s = stack ?: continue
+                val up = try { s.bytesUp() } catch (e: Exception) { continue }
+                val down = try { s.bytesDown() } catch (e: Exception) { continue }
+                val now = System.currentTimeMillis()
+                if (lastDown >= 0 && down == lastDown && up > lastUp) {
+                    if (stallSince == 0L) {
+                        stallSince = now
+                        upAtStall = lastUp
+                    } else if (now - stallSince >= 15_000 && up - upAtStall in 4 * 1024..64 * 1024) {
+                        // only retries trickle out (lookups, connection attempts); a real upload moves far more
+                        stallSince = 0L
+                        networkChanged(true)
+                    }
+                } else if (down != lastDown) {
+                    stallSince = 0L
+                }
+                lastUp = up
+                lastDown = down
+            }
+        }, "ajk-net-watchdog")
+        t.isDaemon = true
+        watchdog = t
+        t.start()
+    }
+
+    private fun stopWatchdog() {
+        val t = watchdog
+        watchdog = null
+        t?.interrupt()
+    }
+
+    /** IPv4 addresses of the phone's real interfaces (not the VPN's tun). */
+    private fun localIpv4(): Set<String> = try {
+        val out = HashSet<String>()
+        val ifs = java.net.NetworkInterface.getNetworkInterfaces()
+        while (ifs != null && ifs.hasMoreElements()) {
+            val nif = ifs.nextElement()
+            if (!nif.isUp || nif.isLoopback || nif.name.startsWith("tun")) continue
+            val en = nif.inetAddresses
+            while (en.hasMoreElements()) {
+                val a = en.nextElement()
+                if (a is java.net.Inet4Address) a.hostAddress?.let { out.add(it) }
+            }
+        }
+        out
+    } catch (e: Exception) {
+        emptySet()
+    }
+
+    private fun unregisterNetWatch() {
+        stopWatchdog()
+        val cb = netCb ?: return
+        netCb = null
+        curNet = null
+        curAddrs = emptySet()
+        netLost = false
+        try {
+            (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(cb)
+        } catch (ignored: Exception) { }
+    }
+
+    private fun networkChanged(hard: Boolean) {
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            if (now - lastNetReset < 3000) return             // one change usually fires several callbacks
+            lastNetReset = now
+        }
+        com.ajkvpn.kh.core.H3Stream.reset()                   // UDP may work on the new network: try HTTP/3 again
+        val s = stack
+        val c = client
+        val sh = share
+        Thread {
+            try { c?.resetConnections() } catch (ignored: Exception) { }
+            sh?.reset()
+            try { s?.networkChanged(hard) } catch (ignored: Exception) { }
+        }.start()
+    }
+
+    private var notifLastUp = 0L
+    private var notifLastDown = 0L
+    private var notifLastTime = 0L
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            val s = stack
+            if (running && s != null && VpnState.status == Status.CONNECTED) {
+                VpnState.upBytes = s.bytesUp() + (share?.bytesUp() ?: 0L)
+                VpnState.downBytes = s.bytesDown() + (share?.bytesDown() ?: 0L)
+                VpnState.changed()
+                updateNotificationSpeed()
+                main.postDelayed(this, 1000)
+            }
+        }
+    }
+
+    /** Refreshes the ongoing notification with current ↓/↑ throughput. */
+    private fun updateNotificationSpeed() {
+        val now = System.currentTimeMillis()
+        if (notifLastTime == 0L) {
+            notifLastUp = VpnState.upBytes
+            notifLastDown = VpnState.downBytes
+            notifLastTime = now
+            return
+        }
+        val dt = (now - notifLastTime).coerceAtLeast(1)
+        val down = ((VpnState.downBytes - notifLastDown).coerceAtLeast(0) * 1000 / dt)
+        val up = ((VpnState.upBytes - notifLastUp).coerceAtLeast(0) * 1000 / dt)
+        notifLastDown = VpnState.downBytes
+        notifLastUp = VpnState.upBytes
+        notifLastTime = now
+        val text = L10n.t(getString(R.string.st_connected)) + " · " + serverName + "   ↓ " + speed(down) + "  ↑ " + speed(up)
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIF_ID, buildNotification(text))
+    }
+
+    /** Live speed in bits per second, like a speed test: 800 bps, 950 Kbps, 1.2 Mbps, 1.05 Gbps. */
+    private fun speed(bytesPerSec: Long): String {
+        val b = bytesPerSec * 8
+        return when {
+            b < 1000 -> "$b bps"
+            b < 1_000_000 -> String.format(java.util.Locale.US, "%.0f Kbps", b / 1000.0)
+            b < 1_000_000_000 -> String.format(java.util.Locale.US, "%.1f Mbps", b / 1_000_000.0)
+            else -> String.format(java.util.Locale.US, "%.2f Gbps", b / 1_000_000_000.0)
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Store.init(this)
+        val action = intent?.action
+        when (action) {
+            ACTION_STOP -> {
+                teardown(Status.IDLE, null)
+                return START_NOT_STICKY
+            }
+            ACTION_START -> {
+                showForeground(buildNotification(L10n.t(getString(R.string.st_connecting))))
+                if (!guardsPass()) return START_NOT_STICKY
+                val entry = Store.find(intent?.getStringExtra(EXTRA_ID))
+                if (entry == null) {
+                    teardown(Status.ERROR, "Server not found")
+                    return START_NOT_STICKY
+                }
+                begin(entry)
+            }
+            VpnService.SERVICE_INTERFACE -> {
+                // Started by Android itself (Settings > VPN > Always-on VPN / "Block connections without VPN").
+                // Only allowed when the user already accepted the disclosure and granted the VPN permission.
+                val entry = Store.selected()
+                if (entry == null || !Store.hasConsent() || VpnService.prepare(this) != null) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                showForeground(buildNotification(L10n.t(getString(R.string.st_connecting))))
+                if (!guardsPass()) return START_NOT_STICKY
+                begin(entry)
+            }
+            else -> if (!running) { stopSelf() }
+        }
+        return START_NOT_STICKY
+    }
+
+    /** The VPN never starts without the accepted data disclosure, the Android VPN permission and an intact app signature. */
+    private fun guardsPass(): Boolean {
+        if (!Store.hasConsent()) {
+            teardown(Status.ERROR, "Open AJK VPN and accept the VPN data disclosure first")
+            return false
+        }
+        if (VpnService.prepare(this) != null) {
+            teardown(Status.ERROR, "VPN permission has not been granted")
+            return false
+        }
+        if (Integrity.tampered) {
+            teardown(Status.ERROR, "App signature could not be verified")
+            return false
+        }
+        return true
+    }
+
+    private fun begin(entry: ServerEntry) {
+        val my: Int
+        synchronized(lock) {
+            closeResources()
+            my = ++session
+            running = true
+        }
+        serverName = entry.profile.name
+        VpnState.serverId = entry.id
+        VpnState.warp = Store.warp
+        VpnState.set(Status.CONNECTING)
+        val profile = entry.profile.copy()
+        val dns = Store.dnsServers()                     // empty when the DNS switch is off
+        val lan = Store.bypassLan
+        val cc = Store.congestion
+        val dnsCache = Store.dnsCache
+        // no mux, QUIC refused (the settings no longer offer them; old saved values are ignored)
+        val tune = Tune(false, Store.muxSessions, false)
+        Thread({ runVpn(my, profile, dns, lan, cc, dnsCache, tune) }, "ajk-vpn-$my").apply { isDaemon = true }.start()
+    }
+
+    /** Speed settings read once per connect. */
+    private class Tune(val mux: Boolean, val muxSessions: Int, val quic: Boolean)
+
+    private fun alive(my: Int) = running && session == my
+
+    private fun runVpn(my: Int, profile: Profile, dns: List<String>, bypassLan: Boolean, cc: Int, dnsCache: Boolean, tune: Tune) {
+        val client: AjkClient
+        try {
+            if (profile.notice) throw java.io.IOException("Subscription expired - renew it, then update the subscription")
+            if (profile.isExpired()) throw java.io.IOException("This server has expired")
+            if (!Store.allowedHere(profile)) throw java.io.IOException("This server is locked to another device")
+            client = AjkClient(profile)
+            client.setCongestion(cc)                     // BBR / CUBIC requested from the server for every tunnel
+            client.setLocalDns { phoneDns() }            // DNS switch off on V2RAY / SOCKS5
+            AjkClient.resetPathState()                   // nothing learned on an earlier network / connection carries over
+            client.setMux(tune.mux, tune.muxSessions)    // XTCP / XUDP: app connections share a few warm tunnels
+            // Verify server, secret and path first so we never show "connected" for a dead server.
+            client.probe("1.1.1.1", 443, 12000)
+        } catch (e: Exception) {
+            if (alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, hide(profile, friendly(e))) }
+            return
+        }
+        if (!alive(my)) return
+
+        // Cloudflare WARP on: its answer first, so "connected" is never shown for a dead WARP
+        if (VpnState.warp) {
+            main.post { if (alive(my)) { VpnState.stage = 2; VpnState.changed() } }
+            runWarp(my, client, profile, dns, bypassLan)
+            return
+        }
+
+        // No own DNS typed in: use the VPS itself as the DNS server (DNS / DNS2 servers dial the VPS directly, so its address
+        // is the real VPS IP). The server answers it with its own resolver; no Google / Cloudflare, and Android can validate
+        // the network, which Facebook / TikTok need before they stop saying "no internet".
+        val dnsUse = if (dns.isNotEmpty()) dns else vpsDns(profile)
+        val tun = try {
+            establishTun(dnsUse, bypassLan, if (HevTunnel.available()) HevTunnel.MTU else 1500)   // built-in engines cap TCP at 1460 either way
+        } catch (e: Exception) {
+            if (alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, "Could not create VPN interface: ${e.message}") }
+            return
+        }
+        if (tun == null) {
+            if (alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, "VPN permission was revoked") }
+            return
+        }
+
+        // hev-socks5-tunnel first (C, lwIP): raw IP packets of the VPN interface -> hev -> local SOCKS5 (LocalSocks,
+        // random login) -> the AJK client, for every server type. Any problem: the built-in engines below.
+        val hev = startHev(client, tun, tune.quic)
+        if (hev != null) {
+            runPlane(my, hev, client, tun)
+            return
+        }
+
+        // Rust core first (packet engine + WS / XHTTP natively); any problem falls back to the Java engine.
+        // Rust core only where it dials the server itself (WebSocket, XHTTP). DNS, DNS2, VDNS, SOCKS5, V2RAY, gRPC and
+        // HTTPUpgrade keep the Java engine exactly as in 1.3: through the Rust engine they took a loopback detour that
+        // made DNS / DNS2 slower.
+        val rust: RustPlane? = if (!RustPlane.nativeTransport(profile)) null else try {
+            val r = RustPlane.start(profile, client, dnsUse, cc, dnsCache, tune.quic, tune.mux, tune.muxSessions)
+            try {
+                r.attach(tun.fd)
+                r
+            } catch (e: Exception) {
+                r.stop()
+                android.util.Log.w("AjkVpn", "Rust core attach failed, Java engine used: ${e.message}")
+                null
+            }
+        } catch (e: Throwable) {
+            android.util.Log.w("AjkVpn", "Rust core not used: ${e.message}")
+            null
+        }
+        if (rust != null) {
+            runRust(my, rust, client, tun)
+            return
+        }
+
+        val input = FileInputStream(tun.fileDescriptor)
+        val output = FileOutputStream(tun.fileDescriptor)
+        val sink = NetStack.Sink { b, off, len ->
+            try {
+                synchronized(output) { output.write(b, off, len) }
+            } catch (e: IOException) {
+                // tun closed while shutting down
+            }
+        }
+        val s = NetStack(sink, client)
+        s.setDnsCache(dnsCache)
+        s.setAllowQuic(tune.quic)                        // QUIC / HTTP3 through the tunnel (XUDP) instead of refusing it
+        synchronized(lock) {
+            if (!alive(my)) {
+                s.stop()
+                client.shutdown()
+                try { tun.close() } catch (ignored: IOException) { }
+                return
+            }
+            pfd = tun
+            stack = s
+            this.client = client
+        }
+        client.enablePool(true)                          // keep ready connections: new flows skip TCP/TLS/WS setup
+        registerNetWatch()
+        startShare(my, client)
+        s.warmDns(dnsUse)                                // DNS tunnel is open before the first lookup
+        main.post {
+            if (alive(my)) {
+                VpnState.set(Status.CONNECTED)
+                holdWifi(true)
+                notifLastUp = 0L
+                notifLastDown = 0L
+                notifLastTime = 0L
+                showForeground(buildNotification(L10n.t(getString(R.string.st_connected)) + " · " + serverName))
+                main.postDelayed(ticker, 1000)
+            }
+        }
+
+        val buf = ByteArray(32767)
+        try {
+            while (alive(my)) {
+                val n = input.read(buf)
+                if (n < 0) break
+                if (n > 0) s.input(buf, n)
+            }
+        } catch (e: IOException) {
+            // closed
+        }
+        if (alive(my)) main.post { if (alive(my)) teardown(Status.IDLE, null) }
+    }
+
+    /** "Share VPN over hotspot": proxy for the guests of this phone's hotspot. The VPN works without it. */
+    private fun startShare(my: Int, client: AjkClient) {
+        if (!Store.shareHotspot) return
+        for (i in 0 until 5) {                           // a reconnect: the old session may still hold the port
+            try {
+                val p = ShareProxy(client, "0.0.0.0", ShareProxy.PORT) { local, remote -> Hotspot.isGuest(this, local, remote) }
+                synchronized(lock) {
+                    if (alive(my)) { share = p; return }
+                }
+                p.stop()
+                return
+            } catch (e: IOException) {
+                android.util.Log.w("AjkVpn", "Hotspot proxy: ${e.message}")
+                try { Thread.sleep(100) } catch (x: InterruptedException) { return }
+            }
+        }
+    }
+
+    /** Phone -> server -> Cloudflare WARP: the interface's packets go into WireGuard, its datagrams through the server. */
+    private fun runWarp(my: Int, client: AjkClient, profile: Profile, dns: List<String>, bypassLan: Boolean) {
+        val w = try {
+            Warp.connect(this, client)
+        } catch (e: Exception) {
+            client.shutdown()
+            if (alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, hide(profile, friendly(e))) }
+            return
+        }
+        val tun = try {
+            if (alive(my)) establishTun(dns.ifEmpty { Warp.DNS }, bypassLan, Warp.MTU, w.address) else null
+        } catch (e: Exception) {
+            if (alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, "Could not create VPN interface: ${e.message}") }
+            null
+        }
+        val ok = synchronized(lock) {
+            if (tun == null || !alive(my)) false
+            else { pfd = tun; stack = w; this.client = client; true }
+        }
+        if (tun == null || !ok) {
+            w.stop()
+            client.shutdown()
+            try { tun?.close() } catch (ignored: IOException) { }
+            if (tun == null && alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, "VPN permission was revoked") }
+            return
+        }
+        w.attach(FileOutputStream(tun.fileDescriptor))
+        client.enablePool(true)                          // hotspot guests use it
+        registerNetWatch()
+        startShare(my, client)
+        // apps can already use it; "connected" is shown when downloads really run
+        main.post { if (alive(my)) { VpnState.stage = 3; VpnState.changed() } }
+        Thread({
+            val good = w.internet({ alive(my) }) { percent, kbps ->
+                main.post { if (alive(my)) { VpnState.percent = percent; VpnState.kbps = kbps; VpnState.changed() } }
+            }
+            main.post {
+                if (!alive(my)) return@post
+                if (!good) {
+                    teardown(Status.ERROR, "Cloudflare WARP is connected but no internet comes through. Turn it off in Settings or try another server")
+                    return@post
+                }
+                VpnState.set(Status.CONNECTED)
+                holdWifi(true)
+                notifLastUp = w.bytesUp()
+                notifLastDown = w.bytesDown()
+                notifLastTime = 0L
+                showForeground(buildNotification(L10n.t(getString(R.string.st_connected)) + " · " + serverName))
+                main.postDelayed(ticker, 1000)
+            }
+        }, "ajk-warp-ready").apply { isDaemon = true }.start()
+        val input = FileInputStream(tun.fileDescriptor)
+        val buf = ByteArray(32767)
+        try {
+            while (alive(my)) {
+                val n = input.read(buf)
+                if (n < 0) break
+                if (n > 0) w.input(buf, n)
+            }
+        } catch (e: IOException) {
+            // closed
+        }
+        if (alive(my)) main.post { if (alive(my)) teardown(Status.IDLE, null) }
+    }
+
+    /** hev-socks5-tunnel on the VPN interface (hev does not close it); null = not available / failed to start. */
+    private fun startHev(client: AjkClient, tun: ParcelFileDescriptor, quic: Boolean): LocalSocks? {
+        if (!HevTunnel.available()) {
+            android.util.Log.w("AjkVpn", "hev-socks5-tunnel not loaded, built-in engine used: ${HevTunnel.loadError()}")
+            return null
+        }
+        var socks: LocalSocks? = null
+        return try {
+            socks = LocalSocks(client)
+            socks.setAllowQuic(quic)
+            HevTunnel.start(cacheDir, tun.fd, HevTunnel.MTU, socks.port(), socks.user, socks.pass)   // same MTU as the interface
+            socks.onStop = Runnable { HevTunnel.stop() }
+            socks
+        } catch (e: Throwable) {
+            android.util.Log.w("AjkVpn", "hev-socks5-tunnel not used: ${e.message}")
+            socks?.stop()
+            HevTunnel.stop()
+            null
+        }
+    }
+
+    /** hev-socks5-tunnel reads and writes the VPN interface itself; this thread only keeps the session's lifetime. */
+    private fun runPlane(my: Int, p: LocalSocks, client: AjkClient, tun: ParcelFileDescriptor) {
+        synchronized(lock) {
+            if (!alive(my)) {
+                p.stop()
+                client.shutdown()
+                try { tun.close() } catch (ignored: IOException) { }
+                return
+            }
+            pfd = tun
+            stack = p
+            this.client = client
+        }
+        client.enablePool(true)                          // keep ready connections: new flows skip TCP/TLS/WS setup
+        registerNetWatch()
+        startShare(my, client)
+        main.post {
+            if (alive(my)) {
+                VpnState.set(Status.CONNECTED)
+                holdWifi(true)
+                notifLastUp = 0L
+                notifLastDown = 0L
+                notifLastTime = 0L
+                showForeground(buildNotification(L10n.t(getString(R.string.st_connected)) + " · " + serverName))
+                main.postDelayed(ticker, 1000)
+            }
+        }
+        while (alive(my)) {
+            try { Thread.sleep(500) } catch (e: InterruptedException) { break }
+        }
+    }
+
+    /** The Rust engine reads and writes the TUN itself; this thread only keeps the session's lifetime. */
+    private fun runRust(my: Int, r: RustPlane, client: AjkClient, tun: ParcelFileDescriptor) {
+        synchronized(lock) {
+            if (!alive(my)) {
+                r.stop()
+                client.shutdown()
+                try { tun.close() } catch (ignored: IOException) { }
+                return
+            }
+            pfd = tun
+            stack = r
+            this.client = client
+        }
+        // the Java client only carries flows in "java" mode (V2RAY, gRPC, SOCKS5, DNS ...): no idle warm tunnels otherwise
+        if (!r.isNative()) client.enablePool(true)
+        registerNetWatch()
+        startShare(my, client)
+        main.post {
+            if (alive(my)) {
+                VpnState.set(Status.CONNECTED)
+                holdWifi(true)
+                notifLastUp = 0L
+                notifLastDown = 0L
+                notifLastTime = 0L
+                showForeground(buildNotification(L10n.t(getString(R.string.st_connected)) + " · " + serverName))
+                main.postDelayed(ticker, 1000)
+            }
+        }
+        while (alive(my)) {
+            try { Thread.sleep(500) } catch (e: InterruptedException) { break }
+        }
+    }
+
+    /** DNS servers of the real (non-VPN) network, IPv4 first. Read each time, so a Wi-Fi / mobile switch is followed. */
+    private fun phoneDns(): List<java.net.InetAddress> {
+        val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val active = if (Build.VERSION.SDK_INT >= 23) cm.activeNetwork else null
+        for (n in listOfNotNull(active) + cm.allNetworks) {
+            val caps = cm.getNetworkCapabilities(n) ?: continue
+            if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) continue
+            val dns = cm.getLinkProperties(n)?.dnsServers.orEmpty()
+            if (dns.isNotEmpty()) return dns.sortedBy { if (it is java.net.Inet4Address) 0 else 1 }
+        }
+        return emptyList()
+    }
+
+    private fun vpsDns(p: Profile): List<String> {
+        // ws / xhttp (often behind a CDN, so the address is not the VPS): a virtual DNS address the server maps to its own
+        // resolvers. DNS / DNS2 dial the VPS directly, so there its real IP is used (works with older servers too).
+        if (p.type != Profile.TYPE_DNS && p.type != Profile.TYPE_DNS2 && p.type != Profile.TYPE_VAYDNS) return listOf(VDNS)
+        return try {
+            val ip = java.net.InetAddress.getAllByName(p.address.trim()).firstOrNull { it is java.net.Inet4Address }
+            if (ip != null) listOf(ip.hostAddress ?: "") .filter { it.isNotEmpty() } else emptyList()
+        } catch (e: Exception) { emptyList() }
+    }
+
+    private fun establishTun(dns: List<String>, bypassLan: Boolean, mtu: Int = 1500, address: String = "10.233.0.2"): ParcelFileDescriptor? {
+        for (blockV6 in listOf(true, false)) {
+            try {
+                val b = Builder()
+                    .setSession(serverName.ifEmpty { getString(R.string.app_title) })
+                    .setMtu(mtu)
+                    .addAddress(address, 30)          // /30 like V2Ray apps
+                    .setBlocking(true)
+                for (d in dns) b.addDnsServer(d)
+                if (bypassLan && dns.contains(VDNS)) b.addRoute(VDNS, 32)   // 10.x is a LAN range: send the virtual DNS address into the tunnel anyway
+                if (bypassLan) {
+                    for (c in Routes.ipv4Except(Routes.LAN)) b.addRoute(c.address, c.prefix)
+                } else {
+                    b.addRoute("0.0.0.0", 0)
+                }
+                if (blockV6) b.addRoute("::", 0)             // swallow IPv6 so nothing leaks outside the tunnel
+                try { b.addDisallowedApplication(packageName) } catch (ignored: Exception) { }
+                if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
+                return b.establish()
+            } catch (e: Exception) {
+                if (!blockV6) throw e
+            }
+        }
+        return null
+    }
+
+    /** A locked server never reveals its address / host in error messages. */
+    private fun hide(p: Profile, msg: String): String {
+        if (!p.lock) return msg
+        var m = msg
+        for (x in listOf(p.address, p.host, p.sni)) if (x.isNotEmpty()) m = m.replace(x, "server", ignoreCase = true)
+        return m
+    }
+
+    private fun friendly(e: Exception): String {
+        val m = e.message ?: e.javaClass.simpleName
+        return when {
+            e is java.net.UnknownHostException -> "Cannot resolve server address"
+            e is java.net.ConnectException -> "Server refused the connection (check address and port)"
+            e is java.net.SocketTimeoutException -> "Server timed out"
+            else -> m
+        }
+    }
+
+    /** Releases the tun + stack. Must be called with [lock] or from [teardown]. */
+    private fun closeResources() {
+        running = false
+        unregisterNetWatch()
+        main.removeCallbacks(ticker)
+        val s = stack
+        val p = pfd
+        val c = client
+        val sh = share
+        share = null
+        stack = null
+        pfd = null
+        client = null
+        Thread {
+            sh?.stop()
+            try { c?.shutdown() } catch (ignored: Exception) { }
+            try { s?.stop() } catch (ignored: Exception) { }
+            try { p?.close() } catch (ignored: IOException) { }
+        }.start()
+    }
+
+    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
+
+    /**
+     * Wi-Fi power save lets the radio sleep between beacons (~100-300 ms), so ping jumps high / low / high and short
+     * bursts stall. While connected a low-latency lock (Android 10+; high-performance before) keeps it awake.
+     */
+    private fun holdWifi(on: Boolean) {
+        try {
+            if (on) {
+                if (wifiLock?.isHeld == true) return
+                val wm = applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+                @Suppress("DEPRECATION")
+                val mode = if (Build.VERSION.SDK_INT >= 29) android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                           else android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                wifiLock = wm.createWifiLock(mode, "AJKVPN:lowlatency").apply { setReferenceCounted(false); acquire() }
+            } else {
+                wifiLock?.let { if (it.isHeld) it.release() }
+                wifiLock = null
+            }
+        } catch (e: Exception) {
+            // no Wi-Fi on this device / not allowed: nothing to hold
+        }
+    }
+
+    private fun teardown(status: Status, error: String?) {
+        holdWifi(false)
+        synchronized(lock) {
+            session++
+            closeResources()
+        }
+        VpnState.set(status, error)
+        stopForeground(true)
+        if (status == Status.ERROR) {
+            // keep the failure visible in the UI; the service itself is no longer needed
+        }
+        stopSelf()
+    }
+
+    override fun onRevoke() {
+        teardown(Status.IDLE, null)
+    }
+
+    /** The running tunnel client (null when not connected): lets the app open a TCP flow THROUGH the VPN, like any other app's traffic. */
+    fun tunnel(): com.ajkvpn.kh.core.Upstream? = if (running) client else null
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+    }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        synchronized(lock) {
+            session++
+            closeResources()
+        }
+        if (VpnState.status != Status.ERROR) VpnState.set(Status.IDLE)
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------------ notification
+    private fun showForeground(n: Notification) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIF_ID, n)
+        }
+    }
+
+    private fun buildNotification(text: String): Notification {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            run {                                  // re-creating only updates the name (follows the app language)
+                val ch = NotificationChannel(CHANNEL, L10n.t(getString(R.string.notif_channel_vpn)), NotificationManager.IMPORTANCE_LOW)
+                ch.setShowBadge(false)
+                nm.createNotificationChannel(ch)
+            }
+        }
+        val immutable = if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), immutable or PendingIntent.FLAG_UPDATE_CURRENT)
+        val stopI = PendingIntent.getService(
+            this, 1, Intent(this, AjkVpnService::class.java).setAction(ACTION_STOP), immutable or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_power)
+            .setContentTitle(getString(R.string.app_title))
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addAction(0, L10n.t(getString(R.string.disconnect)), stopI)
+            .build()
+    }
+}

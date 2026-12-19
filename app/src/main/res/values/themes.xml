@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/ajk_a</item>
+        <item name="colorSecondary">@color/ajk_b</item>
+        <item name="android:colorAccent">@color/ajk_a</item>
+        <item name="android:colorBackground">@color/ajk_bg</item>
+        <item name="android:windowBackground">@color/ajk_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="bottomSheetDialogTheme">@style/AjkSheet</item>
+    </style>
+
+    <!-- Used as the app's launch theme. On API < 31 this is identical to AppTheme (no system
+         splash screen exists there, so nothing to brand). On API 31+, values-v31/themes.xml
+         overrides this with windowSplashScreen* attributes so the OS's own cold-start splash
+         matches the app's dark theme instead of defaulting to plain white. -->
+    <style name="AppTheme.Splash" parent="AppTheme" />
+
+    <!-- Sheet chrome is transparent: each sheet paints its own rounded, themed background. -->
+    <style name="AjkSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/AjkSheetBody</item>
+    </style>
+    <style name="AjkSheetBody" parent="Widget.Material3.BottomSheet">
+        <item name="backgroundTint">@android:color/transparent</item>
+    </style>
+
+    <style name="Tag">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingStart">7dp</item>
+        <item name="android:paddingEnd">7dp</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">2dp</item>
+        <item name="android:textSize">10sp</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.04</item>
+    </style>
+
+    <style name="ActBtn">
+        <item name="android:layout_width">38dp</item>
+        <item name="android:layout_height">38dp</item>
+        <item name="android:padding">10dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+    </style>
+</resources>

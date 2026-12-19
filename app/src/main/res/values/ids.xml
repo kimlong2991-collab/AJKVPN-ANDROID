@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- per-card state of the server list scroll fade (ui/ScrollMotion.kt) -->
+    <item name="tag_scroll_motion" type="id" />
+</resources>

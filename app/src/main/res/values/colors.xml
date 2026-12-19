@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only used before the in-app theme is applied (window background / first frame). -->
+    <color name="ajk_bg">#F2F4FB</color>
+    <color name="ajk_a">#7C5CFF</color>
+    <color name="ajk_b">#22D3EE</color>
+</resources>

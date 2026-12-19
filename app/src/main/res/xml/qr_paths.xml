@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the only folders the app may hand to another app: the "Share QR image" picture and the downloaded app update -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="qr" path="qr/" />
+    <cache-path name="update" path="update/" />
+</paths>

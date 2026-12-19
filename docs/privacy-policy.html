@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AJK VPN – Privacy Policy</title>
+<meta name="description" content="Privacy Policy of the AJK VPN Android app (com.ajkvpn.kh).">
+<style>
+  :root{--bg:#fff;--fg:#1b1f24;--mut:#59636e;--card:#f5f7fa;--line:#dde3ea;--a:#2563eb}
+  @media (prefers-color-scheme:dark){:root{--bg:#0e1116;--fg:#e6eaf0;--mut:#9aa6b2;--card:#161b22;--line:#2a313a;--a:#6ea8ff}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  main{max-width:820px;margin:0 auto;padding:28px 18px 60px}
+  h1{font-size:1.9rem;margin:.2em 0}
+  h2{font-size:1.25rem;margin:2em 0 .4em;padding-top:.4em;border-top:1px solid var(--line)}
+  p,li{color:var(--fg)} .mut{color:var(--mut)}
+  a{color:var(--a)}
+  .box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin:16px 0}
+  table{border-collapse:collapse;width:100%;font-size:.95rem}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:var(--card)}
+  .wrap{overflow-x:auto}
+  code{background:var(--card);padding:1px 5px;border-radius:5px;font-size:.92em}
+</style>
+</head>
+<body>
+<main>
+<h1>AJK VPN – Privacy Policy</h1>
+<p class="mut">App: AJK VPN for Android (package <code>com.ajkvpn.kh</code>) · Effective date: 3 December 2026 · Version 1.2.0</p>
+
+<div class="box">
+<strong>In short.</strong> AJK VPN is a client app: it sends your device's internet traffic through a VPN server that you (or your provider) set up.
+The app contains <strong>no advertising, no analytics and no crash-reporting service</strong>, and the app itself does not upload your data to the developer.
+The VPN server you connect to <em>can</em> see certain information (listed below), so only connect to servers you trust.
+</div>
+
+<h2>1. Who is responsible</h2>
+<p>Developer / controller: <strong>[DEVELOPER OR COMPANY NAME – fill in]</strong>, [POSTAL ADDRESS – fill in if required in your country].<br>
+Contact: <a href="mailto:anajakvpn@gmail.com">anajakvpn@gmail.com</a> · Telegram: <a href="https://t.me/ajkvpn">t.me/ajkvpn</a> · Website: <a href="https://ajkvpn.de5.net">ajkvpn.de5.net</a></p>
+<p class="mut">Important: the VPN <em>servers</em> are operated by whoever gave you your <code>ajk://</code> link or subscription (your VPN provider, which may be you). Section 4 explains what such an operator can see. Section 8 is where the operator's own retention rules belong.</p>
+
+<h2>2. What the app does</h2>
+<p>AJK VPN uses Android's <code>VpnService</code> to create a device-wide tunnel. While you are connected, network traffic of all apps on the device (except AJK VPN itself) is sent through an encrypted AJK tunnel (ChaCha20-Poly1305, optionally inside TLS, over WebSocket, XHTTP or DNS transport) to the server you selected. The VPN starts only after you accept the in-app data disclosure and Android's VPN permission prompt, and it runs with a persistent notification that has a <em>Disconnect</em> button.</p>
+
+<h2>3. Information stored on your device</h2>
+<div class="wrap"><table>
+<tr><th>Data</th><th>Purpose</th><th>Notes</th></tr>
+<tr><td>Server list: names, addresses, ports, secrets, transport options; groups</td><td>Connect to your servers</td><td>Stored in app-private storage. Secrets are encrypted with an Android Keystore key on Android 6.0+.</td></tr>
+<tr><td>Subscription URLs, last update time, expiry date</td><td>Update your server list</td><td>Encrypted as above. URLs may contain an access token.</td></tr>
+<tr><td>Device ID (HWID, random <code>AJK-XXXX-…</code>) and a device key pair</td><td>Identify this installation to your server / subscription panel (device limits) and decrypt "locked" links made for this device</td><td>Generated on first start, not derived from hardware identifiers. The private key is encrypted with the Keystore on Android 6.0+.</td></tr>
+<tr><td>Settings: theme, DNS options, LAN bypass, congestion control</td><td>Remember your choices</td><td></td></tr>
+<tr><td>Pinned certificate fingerprints</td><td>Detect a changed certificate on servers where you enabled "Allow self-signed certificate"</td><td>SHA-256 fingerprints only.</td></tr>
+<tr><td>Your consent to the VPN disclosure (version + time)</td><td>Do not ask again</td><td></td></tr>
+<tr><td>Crash report (text)</td><td>Shown to you after a crash so you can choose to share it</td><td>Kept on the device only, deleted after it is shown. It is not sent anywhere by the app.</td></tr>
+</table></div>
+<p>Nothing is included in Android cloud backup or device-to-device transfer. Uninstalling the app or clearing its storage deletes all of the above.</p>
+
+<h2>4. Information sent to the VPN server – and what its operator can see</h2>
+<p>When you connect, and when you run a latency test on a server, the app contacts that server. The operator of the server can technically see:</p>
+<ul>
+<li>your <strong>public IP address</strong> (as for any network connection);</li>
+<li>the <strong>destination address and port</strong> of every connection you make through the VPN, and your <strong>DNS lookups</strong>;</li>
+<li>the <strong>content</strong> of connections that are not themselves encrypted (for example plain <code>http://</code> sites); content protected by HTTPS/TLS is not readable by the VPN operator;</li>
+<li>when and how much data you transfer (connection times and volume);</li>
+<li>information the app attaches to each connection request: the <strong>device ID (HWID)</strong>, a <strong>device name</strong> in the form "manufacturer model – Android", and the device's <strong>local (LAN) IP address</strong>;</li>
+<li>the congestion-control preference you selected (BBR / CUBIC / server default).</li>
+</ul>
+<p>The app's connectivity test connects through your server to <code>1.1.1.1:443</code> (Cloudflare) to confirm the server works. The developer of the app does not receive this information unless the developer is also the operator of your server.</p>
+
+<h2>5. Subscription URLs</h2>
+<p>If you add a subscription URL, the app downloads it over HTTPS (plain HTTP is refused) and sends: the device ID (<code>x-hwid</code>), the device public key (<code>x-pubkey</code>), "Android", the Android version, the device manufacturer and model, the app version, and a <code>User-Agent</code>. The operator of that web address receives these together with your IP address, and decides how long it keeps them.</p>
+
+<h2>6. What the developer collects</h2>
+<p>The app has <strong>no account system, no in-app purchases, no ads and no third-party SDKs</strong> for analytics, attribution, advertising or crash reporting (its only libraries are AndroidX and Google's Material Components for the user interface). The app does not send any data to servers operated by the developer, other than the connections you create to the servers and subscription URLs you add yourself.</p>
+<p>The app reads the clipboard only while it is in the foreground, to offer to import an <code>ajk://</code> link or subscription URL you copied. The text is processed on the device and is not uploaded. Links or text opened or shared into the app from other apps are imported only after you confirm.</p>
+<p>The website <a href="https://ajkvpn.de5.net">ajkvpn.de5.net</a> is a static page hosted on GitHub Pages; GitHub may process visitor IP addresses in its server logs under its own <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">privacy statement</a>.</p>
+
+<h2>7. Permissions</h2>
+<ul>
+<li><strong>Internet</strong> – connect to your servers and subscription URLs.</li>
+<li><strong>VPN service</strong> (<code>BIND_VPN_SERVICE</code>, granted by you in Android's VPN prompt) – create the tunnel.</li>
+<li><strong>Foreground service</strong> – keep the tunnel running with a visible notification.</li>
+<li><strong>Camera</strong> (optional, asked only when you open the QR scanner) – read a QR code to import a server. Camera frames and images you choose are processed on your device and are not saved or sent.</li>
+<li><strong>Install apps</strong> (<code>REQUEST_INSTALL_PACKAGES</code>, only in the APK from our website, not the Google Play version) – install a new version of this app after you tap Update. To find updates that version reads a small file from GitHub and downloads the APK from there; GitHub sees your IP address, as for any download.</li>
+<li><strong>Notifications</strong> (Android 13+) – show the connection status and Disconnect button. The VPN works if you refuse, but Android may then hide the notification.</li>
+</ul>
+<p>The app does not request access to contacts, location, microphone, SMS, files or the advertising ID.</p>
+
+<h2>8. Retention and deletion</h2>
+<ul>
+<li><strong>On your device:</strong> data stays until you delete a server/subscription in the app, clear the app's storage or uninstall it.</li>
+<li><strong>At the developer:</strong> the app transmits no personal data to the developer, so there is nothing to delete there. There are no user accounts to close.</li>
+<li><strong>At a VPN server operator or subscription panel:</strong> retention is decided by that operator. <em>If you obtained your server or subscription from the AJK VPN developer:</em> [OPERATOR RETENTION STATEMENT – fill in what your server actually logs and for how long, e.g. "connection logs are not kept" or "kept for N days"]. To request deletion of data held by an operator, contact that operator and quote your device ID (shown in the app menu).</li>
+</ul>
+
+<h2>9. Sharing with third parties</h2>
+<p>The app does not sell or share your data with advertisers or data brokers. Data reaches third parties only because you choose to route traffic through a server or subscription operator, and as a normal consequence of internet use (the websites and services you visit see the VPN server's IP address rather than yours).</p>
+
+<h2>10. Security</h2>
+<ul>
+<li>Tunnel traffic is authenticated and encrypted (ChaCha20-Poly1305); TLS connections use the platform's certificate and host-name validation. For self-signed servers you opt into, the certificate seen on first use is pinned and a different one is refused.</li>
+<li>Server secrets, subscription links and the device private key are encrypted with the Android Keystore (Android 6.0+).</li>
+<li>Subscription downloads require HTTPS; cleartext HTTP is disabled.</li>
+<li>IPv6 is blocked inside the tunnel to avoid leaks. For a system-level kill switch use Android's <em>Always-on VPN</em> with <em>Block connections without VPN</em>.</li>
+<li>No method of transmission or storage is perfectly secure, and a VPN cannot protect you from a malicious server operator.</li>
+</ul>
+
+<h2>11. Children</h2>
+<p>AJK VPN is not directed at children and is not intended for users below the age of digital consent in their country (13–16 depending on the country). Do not use it if you are below that age without a parent's permission.</p>
+
+<h2>12. Your rights</h2>
+<p>Because the app sends no personal data to the developer, most requests can be fulfilled by using the app (delete servers, clear data, uninstall). Depending on where you live (for example the EU/UK GDPR or California CCPA/CPRA) you may have rights to access, correct, delete or restrict data held about you and to complain to a supervisory authority. Contact the party that actually holds the data (see section 8), or us at the address above.</p>
+
+<h2>13. Changes</h2>
+<p>If we change how the app handles data in a material way, we will update this page and its date and, where the VPN data disclosure in the app changes materially, ask for your consent again.</p>
+
+<h2>14. Contact</h2>
+<p>anajakvpn@gmail.com · <a href="https://t.me/ajkvpn">t.me/ajkvpn</a></p>
+</main>
+</body>
+</html>

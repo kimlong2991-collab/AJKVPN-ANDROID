@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Union Flag (English) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="16dp"
+    android:viewportWidth="60" android:viewportHeight="40">
+    <path android:fillColor="#012169" android:pathData="M0,0h60v40H0z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M0,0H7L60,35.300V40H53L0,4.700zM53,0h7v4.700L7,40H0v-4.700z" />
+    <path android:fillColor="#C8102E" android:pathData="M0,0H3L30,18v2H27L0,2zM60,0v2L33,20H30v-2L57,0zM30,20h3L60,38v2H57L30,22zM30,20v2L3,40H0v-2L27,20z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M23,0h14v13h23v14H37v13H23V27H0V13h23z" />
+    <path android:fillColor="#C8102E" android:pathData="M26,0h8v16h26v8H34v16h-8V24H0v-8h26z" />
+</vector>

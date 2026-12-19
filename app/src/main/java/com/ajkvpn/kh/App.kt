@@ -1,0 +1,44 @@
+package com.ajkvpn.kh
+
+import android.app.Application
+import android.os.Looper
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        ctx = applicationContext
+        L10n.init(this)
+        // lock-link encryption: the developer's own key from build config (empty = built-in key)
+        com.ajkvpn.kh.core.Profile.configureLock(BuildConfig.LOCK_KEY, BuildConfig.LOCK_AAD, BuildConfig.LOCK_ACCEPT_LEGACY)
+        Store.init(this)
+        com.ajkvpn.kh.core.H3Stream.init(this)   // HTTP/3 (QUIC): Play services loads Cronet in the background
+        Store.loadAsync()          // servers / subscriptions load in the background: the first screen never waits for them
+        // stable device ID (same HWID shown in the menu) + name: the server's device limit counts by this ID
+        com.ajkvpn.kh.core.AjkChannel.setDevice(Store.deviceUuid, "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} - Android")
+        Integrity.verify(this)
+        com.ajkvpn.kh.core.AjkChannel.setAttest(Integrity.currentSha256(this))   // server's SHA256 check (Android only)
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            if (t === Looper.getMainLooper().thread) {
+                // keep the trace so the next launch can show it
+                try {
+                    val sw = StringWriter()
+                    e.printStackTrace(PrintWriter(sw))
+                    File(filesDir, CRASH_FILE).writeText(sw.toString().take(6000))
+                } catch (x: Exception) { /* ignore */ }
+                old?.uncaughtException(t, e)
+            } else {
+                // a failure on a worker thread (network/tunnel) must never take the whole app down
+                android.util.Log.e("AJK", "background thread " + t.name + " failed", e)
+            }
+        }
+    }
+
+    companion object {
+        @Volatile lateinit var ctx: android.content.Context
+        const val CRASH_FILE = "last_crash.txt"
+    }
+}

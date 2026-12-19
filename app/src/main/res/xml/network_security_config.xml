@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HTTP(S) requests made through the platform stack (subscription downloads) must use HTTPS with a valid certificate.
+  The VPN tunnel itself uses raw sockets with its own TLS handling (core/Transport.java) and is not affected.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

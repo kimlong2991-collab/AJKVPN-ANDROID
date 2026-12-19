@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Header logo: the neon eye-glow GIF as 9 small WebP frames (144 px, ~79 KB total instead of a 1 MB GIF),
+     played forward then back (eyes open, glow, close) so the loop has no jump. Works on every API level (minSdk 21);
+     MainActivity adds a short cross-fade between frames and only runs it while the screen is visible. -->
+<animation-list xmlns:android="http://schemas.android.com/apk/res/android"
+    android:oneshot="false">
+    <item android:drawable="@drawable/logo_anim_0" android:duration="420" />
+    <item android:drawable="@drawable/logo_anim_1" android:duration="110" />
+    <item android:drawable="@drawable/logo_anim_2" android:duration="110" />
+    <item android:drawable="@drawable/logo_anim_3" android:duration="110" />
+    <item android:drawable="@drawable/logo_anim_4" android:duration="110" />
+    <item android:drawable="@drawable/logo_anim_5" android:duration="110" />
+    <item android:drawable="@drawable/logo_anim_6" android:duration="110" />
+    <item android:drawable="@drawable/logo_anim_7" android:duration="110" />
+    <item android:drawable="@drawable/logo_anim_8" android:duration="1100" />
+    <item android:drawable="@drawable/logo_anim_7" android:duration="95" />
+    <item android:drawable="@drawable/logo_anim_6" android:duration="95" />
+    <item android:drawable="@drawable/logo_anim_5" android:duration="95" />
+    <item android:drawable="@drawable/logo_anim_4" android:duration="95" />
+    <item android:drawable="@drawable/logo_anim_3" android:duration="95" />
+    <item android:drawable="@drawable/logo_anim_2" android:duration="95" />
+    <item android:drawable="@drawable/logo_anim_1" android:duration="95" />
+</animation-list>
