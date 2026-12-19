@@ -67,6 +67,13 @@ object AppLogo {
         }
     }
 
+    /** Still logo (drawer header, update sheet): the user's picture, or the built-in icon. */
+    fun showStill(iv: ImageView) {
+        val b = bitmap()
+        if (b != null) iv.setImageBitmap(b) else iv.setImageResource(R.drawable.icon)
+        iv.scaleType = ImageView.ScaleType.CENTER_CROP
+    }
+
     /** Copies the picked image as a 512 px square (call off the main thread). */
     fun set(ctx: Context, uri: Uri) {
         init(ctx)

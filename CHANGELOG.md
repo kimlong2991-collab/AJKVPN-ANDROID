@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.19 – own logo in the menu drawer
+* versionCode 40, versionName 1.4.19.
+* Fix: the menu drawer header kept the built-in icon after choosing / removing an own logo. It now shows the same
+  logo as the app header (`iv_drawer_logo`, `AppLogo.showStill`), also on start; the update window uses it too.
+
 ## 1.4.18 – own logo, see-through cards on a wallpaper
 * versionCode 39, versionName 1.4.18.
 * Theme > App logo replaces the 7 coloured icons: the user picks any picture (cropped to a square, EXIF rotation). It

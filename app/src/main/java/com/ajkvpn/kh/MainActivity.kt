@@ -161,6 +161,7 @@ open class MainActivity : AppCompatActivity() {
                 r.onSuccess {
                     logoAnim()?.stop()
                     com.ajkvpn.kh.ui.AppLogo.show(b.ivLogo)
+                    com.ajkvpn.kh.ui.AppLogo.showStill(b.ivDrawerLogo)
                     toastSuccess(L10n.t("Logo set"))
                 }.onFailure { toast(L10n.t("Could not use this image") + ": " + (it.message ?: "")) }
                 done?.invoke()
@@ -178,6 +179,7 @@ open class MainActivity : AppCompatActivity() {
     fun removeLogo() {
         com.ajkvpn.kh.ui.AppLogo.clear(this)
         com.ajkvpn.kh.ui.AppLogo.show(b.ivLogo)
+        com.ajkvpn.kh.ui.AppLogo.showStill(b.ivDrawerLogo)
         logoFades()
         startLogo()
     }
@@ -304,6 +306,7 @@ open class MainActivity : AppCompatActivity() {
         // (drawn on top of the new one, which is already fully opaque). Fading both at once made the two frames
         // half-transparent together and the light background behind the logo shone through on every frame change.
         com.ajkvpn.kh.ui.AppLogo.show(b.ivLogo)        // the user's own logo, or the animated one
+        com.ajkvpn.kh.ui.AppLogo.showStill(b.ivDrawerLogo)   // same logo in the menu drawer header
         logoFades()
         mood = LogoMood(b.logoBox, b.ivLogo, b.logoAngryRing, b.logoAnger)
 
