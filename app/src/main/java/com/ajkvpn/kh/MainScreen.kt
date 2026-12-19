@@ -1,8 +1,8 @@
 package com.ajkvpn.kh
 
 /**
- * The app's screen as registered in the manifest. The launcher entries are activity-aliases pointing here (one per app
- * icon, see AppIcons). ".MainActivity" is the default icon's alias, so home-screen icons made by older versions (which
- * point at that name) keep working.
+ * The app's screen as registered in the manifest. The launcher entry ".MainActivity" is an activity-alias pointing
+ * here, so home-screen icons made by older versions (which point at that name) keep working. The ".Icon_*" aliases
+ * are hidden leftovers of 1.4.17's coloured icons (see AppLogo.resetOldIcons).
  */
 class MainScreen : MainActivity()

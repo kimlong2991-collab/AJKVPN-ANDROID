@@ -69,9 +69,24 @@ object Themes {
     /** Every theme the user can pick: Smart first (when there is a wallpaper), then the built-in ones. */
     val all: List<Palette> get() = listOfNotNull(smart) + base
 
-    /** The palette being shown right now (mid-way between two themes while the 350 ms fade runs). */
-    var current: Palette = all.first { it.id == DEFAULT_ID }
-        private set
+    /** The theme's own colours (mid-way between two themes while the 350 ms fade runs). */
+    private var shown: Palette = all.first { it.id == DEFAULT_ID }
+
+    /**
+     * The palette being shown right now. With a wallpaper, cards, panels and sheets are 80 % opaque so the picture
+     * shows through them a little.
+     */
+    val current: Palette get() = see(shown)
+
+    const val WALL_OPACITY = 0.80f
+
+    private fun see(p: Palette): Palette =
+        if (!Wallpaper.has) p
+        else p.copy(card = ColorUtils.setAlphaComponent(p.card, (WALL_OPACITY * 255).toInt()),
+                    card2 = ColorUtils.setAlphaComponent(p.card2, (WALL_OPACITY * 255).toInt()))
+
+    /** Repaint everything (wallpaper chosen or removed: the cards' opacity changes). */
+    fun refresh() = dispatch()
 
     var selectedId: String = DEFAULT_ID
         private set
@@ -88,7 +103,7 @@ object Themes {
         prefs = sp
         smart = loadSmart(sp)
         val saved = all.firstOrNull { it.id == sp.getString("theme", null) } ?: all.first { it.id == DEFAULT_ID }      // first install: Light
-        current = saved
+        shown = saved
         selectedId = saved.id
     }
 
@@ -97,16 +112,16 @@ object Themes {
         selectedId = to.id
         prefs?.edit()?.putString("theme", to.id)?.apply()
         anim?.cancel()
-        val from = current
+        val from = shown
         if (!animate) {
-            current = to
+            shown = to
             dispatch()
             return
         }
         val a = ValueAnimator.ofFloat(0f, 1f)
         a.duration = 350
         a.addUpdateListener {
-            current = from.mix(to, it.animatedValue as Float)
+            shown = from.mix(to, it.animatedValue as Float)
             dispatch()
         }
         anim = a

@@ -15,25 +15,24 @@ object KhmerStrings {
             "គ្មានផ្ទាំងរូបភាព",
         "Dim" to
             "ធ្វើឲ្យស្រអាប់",
-        "App icon" to
-            "រូបតំណាង App",
-        "The home screen icon changes in a few seconds" to
-            "រូបតំណាងលើអេក្រង់ដើមនឹងប្ដូរក្នុងពីរបីវិនាទី",
-        "Could not change the icon" to
-            "មិនអាចប្ដូររូបតំណាងបាន",
+        "App logo" to
+            "ឡូហ្គោ App",
+        "Use your own picture as the logo. Add it to the home screen as an icon." to
+            "ប្រើរូបរបស់អ្នកជាឡូហ្គោ។ ដាក់វានៅលើអេក្រង់ដើមជារូបតំណាង។",
+        "Add to home screen" to
+            "ដាក់លើអេក្រង់ដើម",
+        "Logo set" to
+            "បានដាក់ឡូហ្គោ",
+        "Confirm to add the icon to your home screen" to
+            "សូមបញ្ជាក់ដើម្បីដាក់រូបតំណាងលើអេក្រង់ដើម",
+        "Your launcher can't add icons from apps" to
+            "Launcher របស់អ្នកមិនអនុញ្ញាតឲ្យ App ដាក់រូបតំណាងទេ",
         "Wallpaper set · Smart theme from its colours" to
             "បានដាក់ផ្ទាំងរូបភាព · Theme Smart តាមពណ៌រូប",
         "Could not use this image" to
             "មិនអាចប្រើរូបនេះបាន",
         "No app to pick an image" to
             "គ្មាន App សម្រាប់ជ្រើសរូបភាព",
-        "Blue" to "ខៀវ",
-        "Purple" to "ស្វាយ",
-        "Pink" to "ផ្កាឈូក",
-        "Red" to "ក្រហម",
-        "Gold" to "មាស",
-        "Green" to "បៃតង",
-        "Silver" to "ប្រាក់",
         "Remove" to
             "ដកចេញ",
         // main screen

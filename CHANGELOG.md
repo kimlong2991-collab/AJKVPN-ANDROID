@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.18 – own logo, see-through cards on a wallpaper
+* versionCode 39, versionName 1.4.18.
+* Theme > App logo replaces the 7 coloured icons: the user picks any picture (cropped to a square, EXIF rotation). It
+  replaces the animated logo in the header, and "Add to home screen" pins a home-screen icon with it (pinned shortcut,
+  `ui/AppLogo.kt`; Android does not allow an app to set its real launcher icon to any picture). "Remove" brings back
+  the built-in logo and disables the pinned icon. The coloured icon files are deleted; their aliases stay hidden in the
+  manifest and anyone who picked one in 1.4.17 is switched back to the normal icon on first start.
+* With a wallpaper, cards, panels, the footer, drawer and sheets are 80 % opaque (`Themes.current` adds the alpha;
+  `Themes.WALL_OPACITY`). Without a wallpaper nothing changes.
+* Smart theme: the second accent colour is the picture's second colour even when it covers little of it.
+
 ## 1.4.17 – app icons, wallpaper, Smart theme
 * versionCode 38, versionName 1.4.17. Built on 1.4.13: the Liquid Glass (1.4.14 / 1.4.15) and Spatial / Neumorphism
   (1.4.16) themes are gone; the original 13 themes are back. A saved theme that no longer exists falls back to Light.

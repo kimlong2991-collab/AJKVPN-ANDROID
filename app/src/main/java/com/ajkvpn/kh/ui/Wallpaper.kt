@@ -38,10 +38,12 @@ object Wallpaper {
     fun init(ctx: Context) {
         if (file != null) return
         file = File(ctx.applicationContext.filesDir, FILE)
+        has = file!!.exists()
         dim = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat("wall_dim", 0.35f).coerceIn(0f, 0.8f)
     }
 
-    val has: Boolean get() = file?.exists() == true
+    @Volatile var has: Boolean = false
+        private set
 
     /** The wallpaper bitmap (loaded once), or null. */
     fun bitmap(): Bitmap? {
@@ -89,6 +91,7 @@ object Wallpaper {
             f.outputStream().use { out -> b.compress(Bitmap.CompressFormat.JPEG, 90, out) }
             bmp = b
             loaded = true
+            has = true
             return smartPalette(b)
         } finally {
             tmp.delete()
@@ -100,6 +103,7 @@ object Wallpaper {
         file?.delete()
         bmp = null
         loaded = true
+        has = false
     }
 
     /** Window background: the picture, center crop, under a [dim] layer of the theme's background colour. */
