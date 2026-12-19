@@ -494,7 +494,14 @@ class ThemeTile(ctx: Context, val pal: Palette) : LinearLayout(ctx), Skinnable {
             rect.set(0f, 0f, w, h)
             fill.shader = null
             fill.color = pal.bg
-            c.drawRoundRect(rect, ctx.dp(16), ctx.dp(16), fill)
+            if (pal.glass) {                          // Liquid Glass: the colour background, clipped to the tile
+                path.reset()
+                path.addRoundRect(rect, ctx.dp(16), ctx.dp(16), Path.Direction.CW)
+                c.save()
+                c.clipPath(path)
+                LiquidBackground.paint(c, RectF(rect), pal)
+                c.restore()
+            } else c.drawRoundRect(rect, ctx.dp(16), ctx.dp(16), fill)
             rect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f)
             c.drawRoundRect(rect, ctx.dp(16), ctx.dp(16), line)
 

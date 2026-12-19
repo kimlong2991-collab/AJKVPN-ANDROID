@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.14 – Liquid Glass theme
+* versionCode 35, versionName 1.4.14.
+* New themes "Liquid Glass" and "Liquid Glass Dark" (Theme menu, first in the list; first install starts with Liquid Glass,
+  an existing install keeps its theme). Cards, header, footer, drawer and inputs are see-through with a thin light rim
+  (`Ui.glassEdge`), over a soft colour background that drifts slowly (`ui/LiquidBackground.kt`: base gradient + four
+  blurred accent blobs, 24 s loop, ~30 fps, stopped while the app is in the background).
+* Android 12+: the screen behind a settings sheet is really blurred (frosted glass); older Android keeps the sheet
+  almost solid so text stays readable. Theme switching fades smoothly as before (350 ms).
+
 ## 1.4.13 – DNS / DNS2 / VDNS stay fast on long connections
 * versionCode 34, versionName 1.4.13 (HTTP/3 test build 1.4.12 removed; this builds on 1.4.11).
 * First install: Share VPN over hotspot is OFF, congestion control BBR v3 (the server uses BBR where it has no BBR v3).

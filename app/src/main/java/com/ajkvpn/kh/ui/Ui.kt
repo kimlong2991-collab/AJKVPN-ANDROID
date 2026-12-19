@@ -39,6 +39,7 @@ object Ui {
         d.shape = GradientDrawable.RECTANGLE
         d.cornerRadius = r
         d.setColor(color)
+        glassEdge(d, color)
         return d
     }
 
@@ -47,7 +48,20 @@ object Ui {
         d.shape = GradientDrawable.RECTANGLE
         d.cornerRadii = floatArrayOf(tl, tl, tr, tr, br, br, bl, bl)
         d.setColor(color)
+        glassEdge(d, color)
         return d
+    }
+
+    /**
+     * Liquid Glass: a see-through surface (a theme card colour with alpha) gets a thin light edge, like the rim of glass.
+     * Solid colours (other themes, ripple masks) are left alone.
+     */
+    private fun glassEdge(d: GradientDrawable, color: Int) {
+        val p = Themes.current
+        val a = Color.alpha(color)
+        if (!p.glass || a == 0 || a == 255) return
+        val px = Math.max(1, Math.round(android.content.res.Resources.getSystem().displayMetrics.density))
+        d.setStroke(px, if (p.dark) alpha(Color.WHITE, .16f) else alpha(Color.WHITE, .75f))
     }
 
     /** The web UI's --g: 135deg gradient from a to b. */
@@ -103,7 +117,7 @@ object Ui {
         L10n.style(v)                       // Khmer: no letter spacing, Khmer font
         val c = v.context
         when (v.tag) {
-            "bg" -> v.setBackgroundColor(p.bg)
+            "bg" -> v.setBackgroundColor(if (p.glass) Color.TRANSPARENT else p.bg)   // glass: the window's moving background shows
             "tx" -> (v as? TextView)?.setTextColor(p.tx)
             "mut" -> (v as? TextView)?.setTextColor(p.mut)
             "ic_tx" -> tint(v, p.tx)

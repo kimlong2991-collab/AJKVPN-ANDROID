@@ -156,6 +156,12 @@ class MainActivity : AppCompatActivity() {
         if (updatePending) ui.post { showUpdate() }
         updateSheet.onResume()
         if (!BuildConfig.SELF_UPDATE) PlayUpdate.onResume(this)
+        if (Themes.current.glass) liquid?.start()          // Liquid Glass background moves only while the app is on screen
+    }
+
+    override fun onPause() {
+        super.onPause()
+        liquid?.stop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -168,7 +174,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Themes.init(this)
         Store.init(this)
-        window.setBackgroundDrawable(ColorDrawable(Themes.current.bg))
+        window.setBackgroundDrawable(liquidBg(Themes.current))
         b = ActivityMainBinding.inflate(layoutInflater)
         L10n.views(b.root)              // fixed layout texts (before any data is bound)
         setContentView(b.root)
@@ -378,11 +384,27 @@ class MainActivity : AppCompatActivity() {
         placeToast()
     }
 
+    // Liquid Glass: one moving background for the window (kept, only its colours change during a theme fade)
+    private var liquid: com.ajkvpn.kh.ui.LiquidBackground? = null
+    private var plainBg: ColorDrawable? = null
+    private fun liquidBg(p: Palette): android.graphics.drawable.Drawable {
+        if (p.glass) {
+            val l = liquid ?: com.ajkvpn.kh.ui.LiquidBackground(p).also { liquid = it }
+            l.setPalette(p)
+            return l
+        }
+        liquid?.stop()
+        val c = plainBg ?: ColorDrawable(p.bg).also { plainBg = it }
+        c.color = p.bg
+        return c
+    }
+
     /** Repaints the whole screen from [p]; called for every frame of a theme fade. */
     private fun skinAll(p: Palette) {
         Ui.skin(b.root, p)
         updateSubInfo()
-        window.setBackgroundDrawable(ColorDrawable(p.bg))
+        val wb = liquidBg(p)
+        if (window.decorView.background !== wb) window.setBackgroundDrawable(wb)
         b.footer.background = Ui.corners(p.card, dp(26), dp(26), 0f, 0f)
         b.drawer.background = Ui.corners(p.card, 0f, dp(28), dp(28), 0f)
         b.toastBox.background = Ui.rrect(p.card2, dp(99))

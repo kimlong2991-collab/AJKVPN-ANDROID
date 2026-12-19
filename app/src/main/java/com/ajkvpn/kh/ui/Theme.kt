@@ -18,7 +18,9 @@ data class Palette(
     val mut: Int,
     val a: Int,
     val b: Int,
-    val dark: Boolean
+    val dark: Boolean,
+    /** Liquid Glass: see-through cards with a light edge over a moving colour background (LiquidBackground). */
+    val glass: Boolean = false
 ) {
     fun mix(o: Palette, t: Float) = Palette(
         o.id, o.name,
@@ -29,20 +31,24 @@ data class Palette(
         ColorUtils.blendARGB(mut, o.mut, t),
         ColorUtils.blendARGB(a, o.a, t),
         ColorUtils.blendARGB(b, o.b, t),
-        o.dark
+        o.dark,
+        o.glass
     )
 }
 
 object Themes {
     private fun p(
         id: String, name: String, bg: String, card: String, card2: String,
-        tx: String, mut: String, a: String, b: String, dark: Boolean
+        tx: String, mut: String, a: String, b: String, dark: Boolean, glass: Boolean = false
     ) = Palette(
         id, name, Color.parseColor(bg), Color.parseColor(card), Color.parseColor(card2),
-        Color.parseColor(tx), Color.parseColor(mut), Color.parseColor(a), Color.parseColor(b), dark
+        Color.parseColor(tx), Color.parseColor(mut), Color.parseColor(a), Color.parseColor(b), dark, glass
     )
 
     val all: List<Palette> = listOf(
+        // Liquid Glass: cards are see-through (#AARRGGBB), the background is LiquidBackground
+        p("glass", "Liquid Glass", "#e9eefc", "#9effffff", "#70ffffff", "#0b1020", "#4b5675", "#5b7cff", "#b86bff", false, true),
+        p("glass_dark", "Liquid Glass Dark", "#070a16", "#2affffff", "#1cffffff", "#f3f6ff", "#a9b2d3", "#7c9cff", "#ff6bd6", true, true),
         p("midnight", "Midnight", "#0b0f1a", "#141a2b", "#1a2238", "#eef1fb", "#8791b1", "#7c5cff", "#22d3ee", true),
         p("ocean", "Ocean", "#08141f", "#0f2233", "#15304a", "#e9f5ff", "#7fa3bd", "#0ea5e9", "#2dd4bf", true),
         p("sunset", "Sunset", "#1a0f14", "#261820", "#33202b", "#fff1ec", "#b98d94", "#ff6b6b", "#ffb347", true),
@@ -58,7 +64,7 @@ object Themes {
         p("mint", "Mint", "#eefaf4", "#ffffff", "#def5e9", "#12332a", "#5f8a78", "#10b981", "#06b6d4", false)
     )
 
-    const val DEFAULT_ID = "light"
+    const val DEFAULT_ID = "glass"          // first install: Liquid Glass (an existing install keeps its theme)
 
     /** The palette being shown right now (mid-way between two themes while the 350 ms fade runs). */
     var current: Palette = all.first { it.id == DEFAULT_ID }
@@ -77,7 +83,7 @@ object Themes {
         if (prefs != null) return
         val sp = ctx.applicationContext.getSharedPreferences("ajkvpn_ui", Context.MODE_PRIVATE)
         prefs = sp
-        val saved = all.firstOrNull { it.id == sp.getString("theme", null) } ?: all.first { it.id == DEFAULT_ID }      // first install: Light
+        val saved = all.firstOrNull { it.id == sp.getString("theme", null) } ?: all.first { it.id == DEFAULT_ID }      // first install: Liquid Glass
         current = saved
         selectedId = saved.id
     }
