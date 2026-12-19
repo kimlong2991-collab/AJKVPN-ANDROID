@@ -60,7 +60,7 @@ import com.ajkvpn.kh.ui.UiScale
 import com.ajkvpn.kh.ui.dp
 import com.ajkvpn.kh.ui.dpi
 
-class MainActivity : AppCompatActivity() {
+open class MainActivity : AppCompatActivity() {
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(UiScale.wrap(base))      // same compact size on every display size / font size
@@ -113,6 +113,45 @@ class MainActivity : AppCompatActivity() {
         if (it.resultCode == RESULT_OK) startSelected() else toast("VPN permission is required to connect")
     }
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    // ------------------------------------------------------------------ wallpaper (Settings > Theme)
+    private var wallpaperDone: (() -> Unit)? = null
+    private val wallpaperPick = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val done = wallpaperDone
+        Thread({
+            val r = try { Result.success(com.ajkvpn.kh.ui.Wallpaper.set(this, uri)) } catch (e: Throwable) { Result.failure(e) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                r.onSuccess { smart ->
+                    // the Smart theme takes the picture's colours and is shown at once
+                    Themes.setSmart(smart, true)
+                    skinAll(Themes.current)
+                    toastSuccess(L10n.t("Wallpaper set · Smart theme from its colours"))
+                }.onFailure { toast(L10n.t("Could not use this image") + ": " + (it.message ?: "")) }
+                done?.invoke()
+            }
+        }, "ajk-wallpaper").apply { isDaemon = true }.start()
+    }
+
+    /** Opens the gallery / file picker for a wallpaper; [done] runs after it was applied. */
+    fun chooseWallpaper(done: () -> Unit) {
+        wallpaperDone = done
+        try { wallpaperPick.launch("image/*") } catch (e: Exception) { toast(L10n.t("No app to pick an image")) }
+    }
+
+    /** Back to the plain theme background; the Smart theme goes away with the picture. */
+    fun removeWallpaper() {
+        com.ajkvpn.kh.ui.Wallpaper.clear(this)
+        Themes.setSmart(null, false)
+        skinAll(Themes.current)
+    }
+
+    /** Wallpaper dim changed (slider): repaint the background only. */
+    fun wallpaperDimChanged() { window.setBackgroundDrawable(windowBg(Themes.current)) }
+
+    private fun windowBg(p: Palette): android.graphics.drawable.Drawable =
+        com.ajkvpn.kh.ui.Wallpaper.drawable(p) ?: ColorDrawable(p.bg)
     private val qrScan = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val text = it.data?.getStringExtra(QrScanActivity.EXTRA_TEXT)
         if (it.resultCode == RESULT_OK && !text.isNullOrBlank()) Store.whenLoaded { if (!isDestroyed) doImport(text) }
@@ -168,6 +207,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Themes.init(this)
         Store.init(this)
+        com.ajkvpn.kh.ui.Wallpaper.init(this)
         window.setBackgroundDrawable(windowBg(Themes.current))
         b = ActivityMainBinding.inflate(layoutInflater)
         L10n.views(b.root)              // fixed layout texts (before any data is bound)
@@ -378,28 +418,13 @@ class MainActivity : AppCompatActivity() {
         placeToast()
     }
 
-    // window background: Spatial = spotlight (made again only when the colours change), other themes = plain colour
-    private var spatialBg: android.graphics.drawable.Drawable? = null
-    private var spatialFor: Palette? = null
-    private var plainBg: ColorDrawable? = null
-    private fun windowBg(p: Palette): android.graphics.drawable.Drawable {
-        if (p.style == Palette.STYLE_SPATIAL) {
-            if (spatialFor != p) { spatialBg = com.ajkvpn.kh.ui.DepthDrawable.spatialBackground(p); spatialFor = p }
-            return spatialBg!!
-        }
-        val c = plainBg ?: ColorDrawable(p.bg).also { plainBg = it }
-        c.color = p.bg
-        return c
-    }
-
     /** Repaints the whole screen from [p]; called for every frame of a theme fade. */
     private fun skinAll(p: Palette) {
         Ui.skin(b.root, p)
         updateSubInfo()
-        val wb = windowBg(p)
-        if (window.decorView.background !== wb) window.setBackgroundDrawable(wb)
-        b.footer.background = Ui.panel(p.card, dp(26), dp(26), 0f, 0f)
-        b.drawer.background = Ui.panel(p.card, 0f, dp(28), dp(28), 0f)
+        window.setBackgroundDrawable(windowBg(p))
+        b.footer.background = Ui.corners(p.card, dp(26), dp(26), 0f, 0f)
+        b.drawer.background = Ui.corners(p.card, 0f, dp(28), dp(28), 0f)
         b.toastBox.background = Ui.rrect(p.card2, dp(99))
         WindowCompat.getInsetsController(window, b.root).apply {
             isAppearanceLightStatusBars = !p.dark

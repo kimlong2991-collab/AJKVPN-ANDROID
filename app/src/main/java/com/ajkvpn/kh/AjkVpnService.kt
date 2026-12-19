@@ -812,7 +812,7 @@ class AjkVpnService : VpnService() {
             }
         }
         val immutable = if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), immutable or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainScreen::class.java), immutable or PendingIntent.FLAG_UPDATE_CURRENT)
         val stopI = PendingIntent.getService(
             this, 1, Intent(this, AjkVpnService::class.java).setAction(ACTION_STOP), immutable or PendingIntent.FLAG_UPDATE_CURRENT
         )

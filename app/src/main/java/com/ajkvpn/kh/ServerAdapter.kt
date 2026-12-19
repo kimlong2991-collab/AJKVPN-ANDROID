@@ -226,9 +226,8 @@ class ServerAdapter(
         v.tvMeta.setTextColor(p.mut)
         v.tvExp.setTextColor(if (r.expired) Ui.BAD else p.a)
         val rad = ctx.dp(16)
-        v.card.background = Ui.onFace(Ui.rrect(p.card, rad), Ui.grad(Ui.alpha(p.a, .22f), Ui.alpha(p.b, .10f), rad))
-        v.card.foreground = Ui.faceRipple(Ui.alpha(p.tx, .08f), rad)
-        Ui.pressDepth(v.card)
+        v.card.background = LayerDrawable(arrayOf<Drawable>(Ui.rrect(p.card, rad), Ui.grad(Ui.alpha(p.a, .22f), Ui.alpha(p.b, .10f), rad)))
+        v.card.foreground = Ui.ripple(Ui.alpha(p.tx, .08f), rad)
         v.iconBox.background = Ui.grad(p.a, p.b, ctx.dp(12))
         ImageViewCompat.setImageTintList(v.iconBox.getChildAt(0) as android.widget.ImageView, ColorStateList.valueOf(android.graphics.Color.WHITE))
         ImageViewCompat.setImageTintList(v.btnUpdate, ColorStateList.valueOf(p.a))
@@ -389,9 +388,19 @@ class ServerAdapter(
         val rad = ctx.dp(14)
 
         card.background = if (r.selected) {
-            Ui.onFace(Ui.rrect(p.card, rad), Ui.grad(Ui.alpha(p.a, .18f), Ui.alpha(p.b, .11f), rad))
+            LayerDrawable(
+                arrayOf<Drawable>(
+                    Ui.rrect(p.card, rad),
+                    Ui.grad(Ui.alpha(p.a, .18f), Ui.alpha(p.b, .11f), rad)
+                )
+            )
         } else if (r.fromSub && !r.notice) {                          // subscription servers: a faint accent tint, like a container
-            Ui.onFace(Ui.rrect(p.card, rad), Ui.grad(Ui.alpha(p.a, .07f), Ui.alpha(p.b, .03f), rad))
+            LayerDrawable(
+                arrayOf<Drawable>(
+                    Ui.rrect(p.card, rad),
+                    Ui.grad(Ui.alpha(p.a, .07f), Ui.alpha(p.b, .03f), rad)
+                )
+            )
         } else {
             Ui.rrect(p.card, rad)
         }
@@ -406,10 +415,8 @@ class ServerAdapter(
             v.tvContainer.background = Ui.grad(Ui.alpha(p.a, .20f), Ui.alpha(p.b, .12f), ctx.dp(99))
             v.tvContainer.setTextColor(p.a)
         }
-        card.foreground = Ui.faceRipple(Ui.alpha(p.tx, .08f), rad)
-        Ui.pressDepth(card)
+        card.foreground = Ui.ripple(Ui.alpha(p.tx, .08f), rad)
         v.bar.background = Ui.bar(p.a, p.b, ctx.dp(4))
-        v.bar.translationX = Ui.depthInset().toFloat()             // depth themes: the marker sits on the card's face
 
         v.tvName.setTextColor(p.tx)
         v.tvDetail.setTextColor(p.mut)

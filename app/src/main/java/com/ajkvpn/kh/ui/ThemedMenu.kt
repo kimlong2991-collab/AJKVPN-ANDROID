@@ -37,7 +37,7 @@ class ThemedMenu(private val ctx: Context, private val anchor: View) {
         val card = LinearLayout(ctx)
         card.orientation = LinearLayout.VERTICAL
         card.setPadding(0, ctx.dpi(6), 0, ctx.dpi(6))
-        val bg = Ui.plain(p.card, ctx.dp(16))
+        val bg = Ui.rrect(p.card, ctx.dp(16))
         bg.setStroke(ctx.dpi(1), Ui.alpha(p.tx, if (p.dark) .10f else .07f))
         card.background = bg
         card.elevation = ctx.dp(10)

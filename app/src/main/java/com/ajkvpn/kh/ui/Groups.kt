@@ -302,7 +302,7 @@ class PickRow(
             Ui.rrect(pal.card2, r)
         }
         background = Ui.ripple(Ui.alpha(pal.tx, .08f), r, base)
-        box.background = if (checked) Ui.grad(pal.a, pal.b, ctx.dp(11)) else Ui.plain(pal.card, ctx.dp(11))
+        box.background = if (checked) Ui.grad(pal.a, pal.b, ctx.dp(11)) else Ui.rrect(pal.card, ctx.dp(11))
         ImageViewCompat.setImageTintList(icon, ColorStateList.valueOf(if (checked) Color.WHITE else pal.a))
         title.setTextColor(pal.tx)
         subtitle.setTextColor(pal.mut)

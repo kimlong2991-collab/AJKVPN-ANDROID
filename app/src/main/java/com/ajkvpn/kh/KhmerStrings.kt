@@ -7,6 +7,35 @@ package com.ajkvpn.kh
  */
 object KhmerStrings {
     val map: Map<String, String> = hashMapOf(
+        "Wallpaper" to
+            "ផ្ទាំងរូបភាព",
+        "Your own picture behind the app. The Smart theme takes its colours from it." to
+            "រូបភាពរបស់អ្នកនៅពីក្រោយ App។ Theme Smart យកពណ៌ពីរូបនោះ។",
+        "No wallpaper" to
+            "គ្មានផ្ទាំងរូបភាព",
+        "Dim" to
+            "ធ្វើឲ្យស្រអាប់",
+        "App icon" to
+            "រូបតំណាង App",
+        "The home screen icon changes in a few seconds" to
+            "រូបតំណាងលើអេក្រង់ដើមនឹងប្ដូរក្នុងពីរបីវិនាទី",
+        "Could not change the icon" to
+            "មិនអាចប្ដូររូបតំណាងបាន",
+        "Wallpaper set · Smart theme from its colours" to
+            "បានដាក់ផ្ទាំងរូបភាព · Theme Smart តាមពណ៌រូប",
+        "Could not use this image" to
+            "មិនអាចប្រើរូបនេះបាន",
+        "No app to pick an image" to
+            "គ្មាន App សម្រាប់ជ្រើសរូបភាព",
+        "Blue" to "ខៀវ",
+        "Purple" to "ស្វាយ",
+        "Pink" to "ផ្កាឈូក",
+        "Red" to "ក្រហម",
+        "Gold" to "មាស",
+        "Green" to "បៃតង",
+        "Silver" to "ប្រាក់",
+        "Remove" to
+            "ដកចេញ",
         // main screen
         "Fast · Clean · Private" to
             "លឿន · ស្អាត · ឯកជន",
@@ -718,10 +747,7 @@ object KhmerStrings {
 
     /** Theme picker names. */
     val themes: Map<String, String> = mapOf(
-        "Spatial" to "ជម្រៅ (Spatial)",
-        "Spatial Dark" to "ជម្រៅ ងងឹត",
-        "Neumorphism" to "ទន់ (Neumorphism)",
-        "Neumorphism Dark" to "ទន់ ងងឹត",
+        "Smart" to "ឆ្លាតវៃ (តាមរូប)",
         "Midnight" to "យប់ជ្រៅ",
         "Ocean" to "សមុទ្រ",
         "Sunset" to "ថ្ងៃលិច",

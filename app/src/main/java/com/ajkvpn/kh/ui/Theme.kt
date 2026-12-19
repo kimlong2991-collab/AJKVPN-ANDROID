@@ -18,18 +18,8 @@ data class Palette(
     val mut: Int,
     val a: Int,
     val b: Int,
-    val dark: Boolean,
-    /** STYLE_FLAT (classic), STYLE_SPATIAL (Spatial & Depth) or STYLE_NEU (Neumorphism): how surfaces are drawn (DepthDrawable). */
-    val style: Int = STYLE_FLAT
+    val dark: Boolean
 ) {
-    companion object {
-        const val STYLE_FLAT = 0
-        const val STYLE_SPATIAL = 1
-        const val STYLE_NEU = 2
-    }
-
-    val depth: Boolean get() = style != STYLE_FLAT
-
     fun mix(o: Palette, t: Float) = Palette(
         o.id, o.name,
         ColorUtils.blendARGB(bg, o.bg, t),
@@ -39,27 +29,21 @@ data class Palette(
         ColorUtils.blendARGB(mut, o.mut, t),
         ColorUtils.blendARGB(a, o.a, t),
         ColorUtils.blendARGB(b, o.b, t),
-        o.dark,
-        o.style
+        o.dark
     )
 }
 
 object Themes {
     private fun p(
         id: String, name: String, bg: String, card: String, card2: String,
-        tx: String, mut: String, a: String, b: String, dark: Boolean, style: Int = Palette.STYLE_FLAT
+        tx: String, mut: String, a: String, b: String, dark: Boolean
     ) = Palette(
         id, name, Color.parseColor(bg), Color.parseColor(card), Color.parseColor(card2),
-        Color.parseColor(tx), Color.parseColor(mut), Color.parseColor(a), Color.parseColor(b), dark, style
+        Color.parseColor(tx), Color.parseColor(mut), Color.parseColor(a), Color.parseColor(b), dark
     )
 
-    val all: List<Palette> = listOf(
-        // Spatial & Depth: floating cards with a soft shadow below and light from above, over a spotlight background
-        p("spatial", "Spatial", "#eef1f7", "#ffffff", "#f3f5fa", "#0f1420", "#5e6678", "#4f6bff", "#18b8ff", false, Palette.STYLE_SPATIAL),
-        p("spatial_dark", "Spatial Dark", "#0b0e15", "#1c2231", "#232a3b", "#f4f6fb", "#9aa3b8", "#6e8bff", "#34d1ff", true, Palette.STYLE_SPATIAL),
-        // Neumorphism: everything is the same soft surface; cards are pushed out of it, inputs pressed into it
-        p("neu", "Neumorphism", "#e4e8ef", "#e4e8ef", "#e1e5ec", "#2d3445", "#7b8496", "#6c7cff", "#4fc3f7", false, Palette.STYLE_NEU),
-        p("neu_dark", "Neumorphism Dark", "#2a2e37", "#2a2e37", "#282c34", "#e7eaf1", "#8c93a3", "#7c8cff", "#4fd1c5", true, Palette.STYLE_NEU),
+    /** The built-in themes. */
+    private val base: List<Palette> = listOf(
         p("midnight", "Midnight", "#0b0f1a", "#141a2b", "#1a2238", "#eef1fb", "#8791b1", "#7c5cff", "#22d3ee", true),
         p("ocean", "Ocean", "#08141f", "#0f2233", "#15304a", "#e9f5ff", "#7fa3bd", "#0ea5e9", "#2dd4bf", true),
         p("sunset", "Sunset", "#1a0f14", "#261820", "#33202b", "#fff1ec", "#b98d94", "#ff6b6b", "#ffb347", true),
@@ -75,7 +59,15 @@ object Themes {
         p("mint", "Mint", "#eefaf4", "#ffffff", "#def5e9", "#12332a", "#5f8a78", "#10b981", "#06b6d4", false)
     )
 
-    const val DEFAULT_ID = "spatial"        // first install: Spatial (an existing install keeps its theme)
+    const val DEFAULT_ID = "light"
+    const val SMART_ID = "smart"
+
+    /** "Smart" theme: colours taken from the user's wallpaper (Wallpaper.smartPalette); null without a wallpaper. */
+    var smart: Palette? = null
+        private set
+
+    /** Every theme the user can pick: Smart first (when there is a wallpaper), then the built-in ones. */
+    val all: List<Palette> get() = listOfNotNull(smart) + base
 
     /** The palette being shown right now (mid-way between two themes while the 350 ms fade runs). */
     var current: Palette = all.first { it.id == DEFAULT_ID }
@@ -94,9 +86,8 @@ object Themes {
         if (prefs != null) return
         val sp = ctx.applicationContext.getSharedPreferences("ajkvpn_ui", Context.MODE_PRIVATE)
         prefs = sp
-        // Liquid Glass (1.4.14 / 1.4.15) is gone: its users get the closest new theme
-        val id = when (val s = sp.getString("theme", null)) { "glass" -> "spatial"; "glass_dark" -> "spatial_dark"; else -> s }
-        val saved = all.firstOrNull { it.id == id } ?: all.first { it.id == DEFAULT_ID }      // first install: Spatial
+        smart = loadSmart(sp)
+        val saved = all.firstOrNull { it.id == sp.getString("theme", null) } ?: all.first { it.id == DEFAULT_ID }      // first install: Light
         current = saved
         selectedId = saved.id
     }
@@ -121,6 +112,29 @@ object Themes {
         anim = a
         a.start()
     }
+
+    /**
+     * New Smart colours (a wallpaper was chosen) or none (wallpaper removed). With [selectIt] the Smart theme is shown
+     * at once; when it goes away while shown, the default theme takes over.
+     */
+    fun setSmart(p: Palette?, selectIt: Boolean) {
+        smart = p
+        val sp = prefs
+        if (sp != null) {
+            if (p == null) sp.edit().remove("smart").apply()
+            else sp.edit().putString("smart", listOf(p.bg, p.card, p.card2, p.tx, p.mut, p.a, p.b, if (p.dark) 1 else 0).joinToString(",")).apply()
+        }
+        when {
+            p != null && (selectIt || selectedId == SMART_ID) -> select(SMART_ID)
+            p == null && selectedId == SMART_ID -> select(DEFAULT_ID)
+        }
+    }
+
+    private fun loadSmart(sp: SharedPreferences): Palette? = try {
+        val v = sp.getString("smart", null)?.split(",")?.map { it.trim().toInt() }
+        if (v == null || v.size != 8) null
+        else Palette(SMART_ID, "Smart", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7] == 1)
+    } catch (e: Exception) { null }
 
     private fun dispatch() {
         val p = current

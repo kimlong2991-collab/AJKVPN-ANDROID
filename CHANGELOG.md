@@ -1,34 +1,16 @@
 # Changelog
 
-## 1.4.16 – Spatial & Depth and Neumorphism themes (Liquid Glass removed)
-* versionCode 37, versionName 1.4.16.
-* Liquid Glass (1.4.14 / 1.4.15) is gone, with the Liquid Glass library, the floating glass footer and the moving
-  background. Who had it gets Spatial / Spatial Dark. First install: Spatial.
-* New "Spatial" and "Spatial Dark" (Spatial & Depth, like visionOS): cards float above a spotlight background with a soft
-  shadow below, light from above and a thin bright rim; a card sinks a little while pressed; on Android 12+ the screen
-  behind a settings sheet is blurred.
-* New "Neumorphism" and "Neumorphism Dark" (soft UI): one soft surface colour; cards are pushed out of it (light shadow
-  up-left, dark shadow down-right, slightly convex), inputs are pressed into it.
-* `ui/DepthDrawable.kt` draws both (stacked soft shadows inside the drawable, no software layers: same look on Android 5
-  to 16). Footer, side menu, sheets, popups and dialogs stay plain panels.
-
-## 1.4.15 – real Liquid Glass (iOS 26 style)
-* versionCode 36, versionName 1.4.15.
-* Liquid Glass themes on Android 13+: the footer (selected server + power button) floats as a rounded glass panel over the
-  server list, rendered by QWEA0/Liquid-Glass-Android v2.0.11 (MIT, JitPack): real SDF refraction (the list bends in the
-  rim as it scrolls underneath), chromatic dispersion at the edge, backdrop blur, and a specular highlight that follows
-  the phone's tilt. Tinted with the theme's accent colour. `ui/GlassChrome.kt`.
-* Other themes, Android 12 and older, or a device where the library cannot start: the classic footer, as in 1.4.14.
-  Switching themes moves the footer in and out of the glass at once.
-
-## 1.4.14 – Liquid Glass theme
-* versionCode 35, versionName 1.4.14.
-* New themes "Liquid Glass" and "Liquid Glass Dark" (Theme menu, first in the list; first install starts with Liquid Glass,
-  an existing install keeps its theme). Cards, header, footer, drawer and inputs are see-through with a thin light rim
-  (`Ui.glassEdge`), over a soft colour background that drifts slowly (`ui/LiquidBackground.kt`: base gradient + four
-  blurred accent blobs, 24 s loop, ~30 fps, stopped while the app is in the background).
-* Android 12+: the screen behind a settings sheet is really blurred (frosted glass); older Android keeps the sheet
-  almost solid so text stays readable. Theme switching fades smoothly as before (350 ms).
+## 1.4.17 – app icons, wallpaper, Smart theme
+* versionCode 38, versionName 1.4.17. Built on 1.4.13: the Liquid Glass (1.4.14 / 1.4.15) and Spatial / Neumorphism
+  (1.4.16) themes are gone; the original 13 themes are back. A saved theme that no longer exists falls back to Light.
+* Theme > App icon: 7 home-screen icons (Blue = default, Purple, Pink, Red, Gold, Green, Silver; only the blue parts of
+  the artwork are recoloured). One activity-alias per icon (`ui/AppIcons.kt`); the app screen is now `MainScreen` and
+  the default icon keeps the old launcher name `.MainActivity`, so existing home-screen icons stay after the update.
+* Theme > Wallpaper: the user's own picture behind the app (copied privately, scaled to the screen, EXIF rotation),
+  center crop, with a "Dim" slider (theme colour over the picture, 0-80 %, default 35 %). `ui/Wallpaper.kt`.
+* "Smart" theme: made from the wallpaper's colours (light or dark from its brightness, background and cards tinted
+  with its main colour, accents from its two strongest colours) and shown at once when a picture is chosen; it goes
+  away with the wallpaper.
 
 ## 1.4.13 – DNS / DNS2 / VDNS stay fast on long connections
 * versionCode 34, versionName 1.4.13 (HTTP/3 test build 1.4.12 removed; this builds on 1.4.11).

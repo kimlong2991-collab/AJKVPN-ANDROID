@@ -51,7 +51,7 @@ class ThemedSheet(activity: AppCompatActivity, private val content: View) {
         closeX.setTextColor(p.mut)
         Ui.skin(content, p)
         val r = content.context.dp(26)
-        content.background = Ui.panel(p.card, r, r, 0f, 0f)
+        content.background = Ui.corners(p.card, r, r, 0f, 0f)
     }
 
     private val closeX = TextView(activity)
@@ -83,14 +83,6 @@ class ThemedSheet(activity: AppCompatActivity, private val content: View) {
         }
         dialog.setCanceledOnTouchOutside(false)       // tapping the dimmed background does not close the sheet
         dialog.window?.setDimAmount(0.6f)
-        // Spatial & Depth on Android 12+: the screen behind the sheet is blurred (it sits in front, like a visionOS window)
-        if (Themes.current.style == Palette.STYLE_SPATIAL && android.os.Build.VERSION.SDK_INT >= 31) {
-            dialog.window?.let { w ->
-                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                w.attributes = w.attributes.apply { blurBehindRadius = ctx.dpi(28) }
-                w.setDimAmount(0.25f)
-            }
-        }
         dialog.show()
         dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         dialog.behavior.skipCollapsed = true
@@ -542,22 +534,27 @@ class SettingsSheet(private val activity: AppCompatActivity, private val onSaved
 
 /** 13-theme picker; tapping a tile recolours the whole app live (web: themeSheet). */
 class ThemeSheet(private val activity: AppCompatActivity) {
-    fun show() {
-        val ctx = activity
-        val root = LinearLayout(ctx)
-        root.orientation = LinearLayout.VERTICAL
-        root.setPadding(ctx.dpi(18), ctx.dpi(20), ctx.dpi(18), ctx.dpi(20))
+    private val ctx = activity
+    private val grid = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    private val tiles = ArrayList<ThemeTile>()
+    private val wallThumb = android.widget.ImageView(ctx)
+    private val wallNone = TextView(ctx)
+    private val wallRemove = com.ajkvpn.kh.ui.FitTextView(ctx)
+    private val dimRow = LinearLayout(ctx)
+    private val iconRow = LinearLayout(ctx)
+    private lateinit var root: LinearLayout
 
-        val title = TextView(ctx)
-        title.text = L10n.t("Theme")
-        title.textSize = 17.5f
-        title.typeface = Typeface.DEFAULT_BOLD
-        title.tag = "tx"
-        root.addView(title, lp().apply { bottomMargin = ctx.dpi(14) })
+    private fun sectionTitle(t: String) = TextView(ctx).apply {
+        text = L10n.t(t)
+        textSize = 15f
+        typeface = Typeface.DEFAULT_BOLD
+        tag = "tx"
+    }
 
-        val grid = LinearLayout(ctx)
-        grid.orientation = LinearLayout.VERTICAL
-        val tiles = ArrayList<ThemeTile>()
+    /** Theme tiles, 3 per row; "Smart" (from the wallpaper) comes first when there is one. */
+    private fun buildGrid() {
+        grid.removeAllViews()
+        tiles.clear()
         for (rowItems in Themes.all.chunked(3)) {
             val row = LinearLayout(ctx)
             row.orientation = LinearLayout.HORIZONTAL
@@ -581,9 +578,162 @@ class ThemeSheet(private val activity: AppCompatActivity) {
             }
             grid.addView(row, lp().apply { bottomMargin = ctx.dpi(12) })
         }
+    }
+
+    private fun showWallpaper() {
+        val bmp = com.ajkvpn.kh.ui.Wallpaper.bitmap()
+        wallThumb.setImageBitmap(bmp)
+        wallThumb.visibility = if (bmp != null) View.VISIBLE else View.GONE
+        wallNone.visibility = if (bmp != null) View.GONE else View.VISIBLE
+        wallRemove.visibility = if (bmp != null) View.VISIBLE else View.GONE
+        dimRow.visibility = if (bmp != null) View.VISIBLE else View.GONE
+    }
+
+    /** App icons in a row; the one on the home screen has a ring in the theme colours. */
+    private fun buildIcons() {
+        iconRow.removeAllViews()
+        val cur = com.ajkvpn.kh.ui.AppIcons.current(ctx).id
+        val p = Themes.current
+        for (ic in com.ajkvpn.kh.ui.AppIcons.all) {
+            val box = android.widget.FrameLayout(ctx)
+            val pad = ctx.dpi(3)
+            box.setPadding(pad, pad, pad, pad)
+            if (ic.id == cur) box.background = Ui.grad(p.a, p.b, ctx.dp(16))
+            val img = android.widget.ImageView(ctx)
+            img.setImageResource(ic.res)
+            img.contentDescription = L10n.t(ic.name)
+            img.outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, ctx.dp(13)) }
+            }
+            img.clipToOutline = true
+            box.addView(img, android.widget.FrameLayout.LayoutParams(ctx.dpi(52), ctx.dpi(52)))
+            box.isClickable = true
+            box.isFocusable = true
+            box.setOnClickListener {
+                if (ic.id == cur) return@setOnClickListener
+                try {
+                    com.ajkvpn.kh.ui.AppIcons.select(ctx, ic.id)
+                    android.widget.Toast.makeText(ctx, L10n.t("The home screen icon changes in a few seconds"), android.widget.Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(ctx, L10n.t("Could not change the icon"), android.widget.Toast.LENGTH_SHORT).show()
+                }
+                buildIcons()
+            }
+            iconRow.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ctx.dpi(8) })
+        }
+    }
+
+    fun show() {
+        root = LinearLayout(ctx)
+        root.orientation = LinearLayout.VERTICAL
+        root.setPadding(ctx.dpi(18), ctx.dpi(20), ctx.dpi(18), ctx.dpi(20))
+
+        val title = TextView(ctx)
+        title.text = L10n.t("Theme")
+        title.textSize = 17.5f
+        title.typeface = Typeface.DEFAULT_BOLD
+        title.tag = "tx"
+        root.addView(title, lp().apply { bottomMargin = ctx.dpi(14) })
+
+        val body = LinearLayout(ctx)
+        body.orientation = LinearLayout.VERTICAL
+        buildGrid()
+        body.addView(grid)
+
+        // ---- wallpaper: own picture behind the app, "Smart" theme from its colours
+        body.addView(sectionTitle("Wallpaper"), lp().apply { topMargin = ctx.dpi(6); bottomMargin = ctx.dpi(4) })
+        body.addView(TextView(ctx).apply {
+            text = L10n.t("Your own picture behind the app. The Smart theme takes its colours from it.")
+            textSize = 12f
+            tag = "mut"
+        }, lp().apply { bottomMargin = ctx.dpi(10) })
+        val wrow = LinearLayout(ctx)
+        wrow.orientation = LinearLayout.HORIZONTAL
+        wrow.gravity = android.view.Gravity.CENTER_VERTICAL
+        wallThumb.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+        wallThumb.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, ctx.dp(12)) }
+        }
+        wallThumb.clipToOutline = true
+        wrow.addView(wallThumb, LinearLayout.LayoutParams(ctx.dpi(64), ctx.dpi(110)).apply { marginEnd = ctx.dpi(12) })
+        wallNone.text = L10n.t("No wallpaper")
+        wallNone.textSize = 13f
+        wallNone.tag = "mut"
+        wrow.addView(wallNone, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT).apply { weight = 1f })
+        val wbtns = LinearLayout(ctx)
+        wbtns.orientation = LinearLayout.VERTICAL
+        val choose = com.ajkvpn.kh.ui.FitTextView(ctx).apply {
+            text = L10n.t("Choose image")
+            gravity = android.view.Gravity.CENTER
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            tag = "btn"
+            setPadding(ctx.dpi(16), ctx.dpi(10), ctx.dpi(16), ctx.dpi(10))
+            isClickable = true
+            isFocusable = true
+        }
+        wallRemove.apply {
+            text = L10n.t("Remove")
+            gravity = android.view.Gravity.CENTER
+            textSize = 14f
+            tag = "ghost"
+            setPadding(ctx.dpi(16), ctx.dpi(10), ctx.dpi(16), ctx.dpi(10))
+            isClickable = true
+            isFocusable = true
+        }
+        wbtns.addView(choose, lp())
+        wbtns.addView(wallRemove, lp().apply { topMargin = ctx.dpi(8) })
+        wrow.addView(wbtns, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT).apply { weight = 1f })
+        body.addView(wrow, lp())
+
+        // dim: how much of the theme colour lies over the picture (text stays readable)
+        dimRow.orientation = LinearLayout.HORIZONTAL
+        dimRow.gravity = android.view.Gravity.CENTER_VERTICAL
+        dimRow.addView(TextView(ctx).apply { text = L10n.t("Dim"); textSize = 13f; tag = "mut" })
+        val seek = android.widget.SeekBar(ctx)
+        seek.max = 80
+        seek.progress = (com.ajkvpn.kh.ui.Wallpaper.dim * 100).toInt()
+        val tint = android.content.res.ColorStateList.valueOf(Themes.current.a)
+        seek.progressTintList = tint
+        seek.thumbTintList = tint
+        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: android.widget.SeekBar, v: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                com.ajkvpn.kh.ui.Wallpaper.setDim(ctx, v / 100f)
+                (activity as? MainActivity)?.wallpaperDimChanged()
+            }
+            override fun onStartTrackingTouch(s: android.widget.SeekBar) {}
+            override fun onStopTrackingTouch(s: android.widget.SeekBar) {}
+        })
+        dimRow.addView(seek, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT).apply { weight = 1f; marginStart = ctx.dpi(8) })
+        body.addView(dimRow, lp().apply { topMargin = ctx.dpi(8) })
+
+        choose.setOnClickListener {
+            (activity as? MainActivity)?.chooseWallpaper {
+                buildGrid(); showWallpaper()
+                Ui.skin(root, Themes.current)
+            }
+        }
+        wallRemove.setOnClickListener {
+            (activity as? MainActivity)?.removeWallpaper()
+            buildGrid(); showWallpaper()
+            Ui.skin(root, Themes.current)
+        }
+        showWallpaper()
+
+        // ---- app icon on the home screen
+        body.addView(sectionTitle("App icon"), lp().apply { topMargin = ctx.dpi(18); bottomMargin = ctx.dpi(10) })
+        iconRow.orientation = LinearLayout.HORIZONTAL
+        buildIcons()
+        val hs = android.widget.HorizontalScrollView(ctx)
+        hs.isHorizontalScrollBarEnabled = false
+        hs.overScrollMode = View.OVER_SCROLL_NEVER
+        hs.addView(iconRow)
+        body.addView(hs, lp().apply { bottomMargin = ctx.dpi(6) })
+
         val scroll = ScrollView(ctx)
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
-        scroll.addView(grid)
+        scroll.addView(body)
         root.addView(scroll, lp().apply { weight = 1f })       // a tall list scrolls; "Done" always stays visible
 
         val done = com.ajkvpn.kh.ui.FitTextView(ctx)
