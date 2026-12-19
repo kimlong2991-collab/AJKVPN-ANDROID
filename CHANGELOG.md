@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.16 – Spatial & Depth and Neumorphism themes (Liquid Glass removed)
+* versionCode 37, versionName 1.4.16.
+* Liquid Glass (1.4.14 / 1.4.15) is gone, with the Liquid Glass library, the floating glass footer and the moving
+  background. Who had it gets Spatial / Spatial Dark. First install: Spatial.
+* New "Spatial" and "Spatial Dark" (Spatial & Depth, like visionOS): cards float above a spotlight background with a soft
+  shadow below, light from above and a thin bright rim; a card sinks a little while pressed; on Android 12+ the screen
+  behind a settings sheet is blurred.
+* New "Neumorphism" and "Neumorphism Dark" (soft UI): one soft surface colour; cards are pushed out of it (light shadow
+  up-left, dark shadow down-right, slightly convex), inputs are pressed into it.
+* `ui/DepthDrawable.kt` draws both (stacked soft shadows inside the drawable, no software layers: same look on Android 5
+  to 16). Footer, side menu, sheets, popups and dialogs stay plain panels.
+
 ## 1.4.15 – real Liquid Glass (iOS 26 style)
 * versionCode 36, versionName 1.4.15.
 * Liquid Glass themes on Android 13+: the footer (selected server + power button) floats as a rounded glass panel over the

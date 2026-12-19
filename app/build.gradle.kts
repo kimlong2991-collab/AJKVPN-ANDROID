@@ -63,8 +63,8 @@ android {
         applicationId = "com.ajkvpn.kh"
         minSdk = 21
         targetSdk = 36
-        versionCode = 36
-        versionName = "1.4.15"
+        versionCode = 37
+        versionName = "1.4.16"
 
         buildConfigField("boolean", "SELF_UPDATE", (!playBuild).toString())
         buildConfigField("String", "UPDATE_URL", jstr(lockCfg("ajkUpdateUrl",
@@ -147,7 +147,4 @@ dependencies {
     // QR scanner. zxing core stays on 3.3.0: newer versions need Android 7+ (minSdk here is 21).
     implementation("com.journeyapps:zxing-android-embedded:4.3.0") { isTransitive = false }
     implementation("com.google.zxing:core:3.3.0")
-
-    // Liquid Glass themes on Android 13+: real refraction / dispersion / tilt highlight (QWEA0/Liquid-Glass-Android, MIT)
-    implementation("com.github.QWEA0:liquidglass:v2.0.11")
 }

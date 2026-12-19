@@ -156,12 +156,6 @@ class MainActivity : AppCompatActivity() {
         if (updatePending) ui.post { showUpdate() }
         updateSheet.onResume()
         if (!BuildConfig.SELF_UPDATE) PlayUpdate.onResume(this)
-        if (Themes.current.glass) liquid?.start()          // Liquid Glass background moves only while the app is on screen
-    }
-
-    override fun onPause() {
-        super.onPause()
-        liquid?.stop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -174,7 +168,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Themes.init(this)
         Store.init(this)
-        window.setBackgroundDrawable(liquidBg(Themes.current))
+        window.setBackgroundDrawable(windowBg(Themes.current))
         b = ActivityMainBinding.inflate(layoutInflater)
         L10n.views(b.root)              // fixed layout texts (before any data is bound)
         setContentView(b.root)
@@ -379,23 +373,20 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------ theme
     private fun applyInsets() {
         b.content.setPadding(0, sbTop, 0, 0)
-        if (glassChrome.active) glassChrome.update(Themes.current, liquid, sbBottom)      // floating glass: above the nav bar
-        else b.footer.setPadding(dpi(18), dpi(12), dpi(18), dpi(14) + sbBottom)
+        b.footer.setPadding(dpi(18), dpi(12), dpi(18), dpi(14) + sbBottom)
         b.drawer.setPadding(dpi(12), dpi(22) + sbTop, dpi(12), dpi(16) + sbBottom)
         placeToast()
     }
 
-    // Liquid Glass: one moving background for the window (kept, only its colours change during a theme fade)
-    private var liquid: com.ajkvpn.kh.ui.LiquidBackground? = null
-    private val glassChrome by lazy { com.ajkvpn.kh.ui.GlassChrome(b) }      // real Liquid Glass footer (Android 13+)
+    // window background: Spatial = spotlight (made again only when the colours change), other themes = plain colour
+    private var spatialBg: android.graphics.drawable.Drawable? = null
+    private var spatialFor: Palette? = null
     private var plainBg: ColorDrawable? = null
-    private fun liquidBg(p: Palette): android.graphics.drawable.Drawable {
-        if (p.glass) {
-            val l = liquid ?: com.ajkvpn.kh.ui.LiquidBackground(p).also { liquid = it }
-            l.setPalette(p)
-            return l
+    private fun windowBg(p: Palette): android.graphics.drawable.Drawable {
+        if (p.style == Palette.STYLE_SPATIAL) {
+            if (spatialFor != p) { spatialBg = com.ajkvpn.kh.ui.DepthDrawable.spatialBackground(p); spatialFor = p }
+            return spatialBg!!
         }
-        liquid?.stop()
         val c = plainBg ?: ColorDrawable(p.bg).also { plainBg = it }
         c.color = p.bg
         return c
@@ -405,11 +396,10 @@ class MainActivity : AppCompatActivity() {
     private fun skinAll(p: Palette) {
         Ui.skin(b.root, p)
         updateSubInfo()
-        val wb = liquidBg(p)
+        val wb = windowBg(p)
         if (window.decorView.background !== wb) window.setBackgroundDrawable(wb)
-        glassChrome.update(p, if (p.glass) liquid else null, sbBottom)
-        b.footer.background = if (glassChrome.active) null else Ui.corners(p.card, dp(26), dp(26), 0f, 0f)
-        b.drawer.background = Ui.corners(p.card, 0f, dp(28), dp(28), 0f)
+        b.footer.background = Ui.panel(p.card, dp(26), dp(26), 0f, 0f)
+        b.drawer.background = Ui.panel(p.card, 0f, dp(28), dp(28), 0f)
         b.toastBox.background = Ui.rrect(p.card2, dp(99))
         WindowCompat.getInsetsController(window, b.root).apply {
             isAppearanceLightStatusBars = !p.dark

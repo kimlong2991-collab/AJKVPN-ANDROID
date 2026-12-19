@@ -718,8 +718,10 @@ object KhmerStrings {
 
     /** Theme picker names. */
     val themes: Map<String, String> = mapOf(
-        "Liquid Glass" to "កញ្ចក់រលាយ",
-        "Liquid Glass Dark" to "កញ្ចក់រលាយ ងងឹត",
+        "Spatial" to "ជម្រៅ (Spatial)",
+        "Spatial Dark" to "ជម្រៅ ងងឹត",
+        "Neumorphism" to "ទន់ (Neumorphism)",
+        "Neumorphism Dark" to "ទន់ ងងឹត",
         "Midnight" to "យប់ជ្រៅ",
         "Ocean" to "សមុទ្រ",
         "Sunset" to "ថ្ងៃលិច",

@@ -19,9 +19,17 @@ data class Palette(
     val a: Int,
     val b: Int,
     val dark: Boolean,
-    /** Liquid Glass: see-through cards with a light edge over a moving colour background (LiquidBackground). */
-    val glass: Boolean = false
+    /** STYLE_FLAT (classic), STYLE_SPATIAL (Spatial & Depth) or STYLE_NEU (Neumorphism): how surfaces are drawn (DepthDrawable). */
+    val style: Int = STYLE_FLAT
 ) {
+    companion object {
+        const val STYLE_FLAT = 0
+        const val STYLE_SPATIAL = 1
+        const val STYLE_NEU = 2
+    }
+
+    val depth: Boolean get() = style != STYLE_FLAT
+
     fun mix(o: Palette, t: Float) = Palette(
         o.id, o.name,
         ColorUtils.blendARGB(bg, o.bg, t),
@@ -32,23 +40,26 @@ data class Palette(
         ColorUtils.blendARGB(a, o.a, t),
         ColorUtils.blendARGB(b, o.b, t),
         o.dark,
-        o.glass
+        o.style
     )
 }
 
 object Themes {
     private fun p(
         id: String, name: String, bg: String, card: String, card2: String,
-        tx: String, mut: String, a: String, b: String, dark: Boolean, glass: Boolean = false
+        tx: String, mut: String, a: String, b: String, dark: Boolean, style: Int = Palette.STYLE_FLAT
     ) = Palette(
         id, name, Color.parseColor(bg), Color.parseColor(card), Color.parseColor(card2),
-        Color.parseColor(tx), Color.parseColor(mut), Color.parseColor(a), Color.parseColor(b), dark, glass
+        Color.parseColor(tx), Color.parseColor(mut), Color.parseColor(a), Color.parseColor(b), dark, style
     )
 
     val all: List<Palette> = listOf(
-        // Liquid Glass: cards are see-through (#AARRGGBB), the background is LiquidBackground
-        p("glass", "Liquid Glass", "#e9eefc", "#9effffff", "#70ffffff", "#0b1020", "#4b5675", "#5b7cff", "#b86bff", false, true),
-        p("glass_dark", "Liquid Glass Dark", "#070a16", "#2affffff", "#1cffffff", "#f3f6ff", "#a9b2d3", "#7c9cff", "#ff6bd6", true, true),
+        // Spatial & Depth: floating cards with a soft shadow below and light from above, over a spotlight background
+        p("spatial", "Spatial", "#eef1f7", "#ffffff", "#f3f5fa", "#0f1420", "#5e6678", "#4f6bff", "#18b8ff", false, Palette.STYLE_SPATIAL),
+        p("spatial_dark", "Spatial Dark", "#0b0e15", "#1c2231", "#232a3b", "#f4f6fb", "#9aa3b8", "#6e8bff", "#34d1ff", true, Palette.STYLE_SPATIAL),
+        // Neumorphism: everything is the same soft surface; cards are pushed out of it, inputs pressed into it
+        p("neu", "Neumorphism", "#e4e8ef", "#e4e8ef", "#e1e5ec", "#2d3445", "#7b8496", "#6c7cff", "#4fc3f7", false, Palette.STYLE_NEU),
+        p("neu_dark", "Neumorphism Dark", "#2a2e37", "#2a2e37", "#282c34", "#e7eaf1", "#8c93a3", "#7c8cff", "#4fd1c5", true, Palette.STYLE_NEU),
         p("midnight", "Midnight", "#0b0f1a", "#141a2b", "#1a2238", "#eef1fb", "#8791b1", "#7c5cff", "#22d3ee", true),
         p("ocean", "Ocean", "#08141f", "#0f2233", "#15304a", "#e9f5ff", "#7fa3bd", "#0ea5e9", "#2dd4bf", true),
         p("sunset", "Sunset", "#1a0f14", "#261820", "#33202b", "#fff1ec", "#b98d94", "#ff6b6b", "#ffb347", true),
@@ -64,7 +75,7 @@ object Themes {
         p("mint", "Mint", "#eefaf4", "#ffffff", "#def5e9", "#12332a", "#5f8a78", "#10b981", "#06b6d4", false)
     )
 
-    const val DEFAULT_ID = "glass"          // first install: Liquid Glass (an existing install keeps its theme)
+    const val DEFAULT_ID = "spatial"        // first install: Spatial (an existing install keeps its theme)
 
     /** The palette being shown right now (mid-way between two themes while the 350 ms fade runs). */
     var current: Palette = all.first { it.id == DEFAULT_ID }
@@ -83,7 +94,9 @@ object Themes {
         if (prefs != null) return
         val sp = ctx.applicationContext.getSharedPreferences("ajkvpn_ui", Context.MODE_PRIVATE)
         prefs = sp
-        val saved = all.firstOrNull { it.id == sp.getString("theme", null) } ?: all.first { it.id == DEFAULT_ID }      // first install: Liquid Glass
+        // Liquid Glass (1.4.14 / 1.4.15) is gone: its users get the closest new theme
+        val id = when (val s = sp.getString("theme", null)) { "glass" -> "spatial"; "glass_dark" -> "spatial_dark"; else -> s }
+        val saved = all.firstOrNull { it.id == id } ?: all.first { it.id == DEFAULT_ID }      // first install: Spatial
         current = saved
         selectedId = saved.id
     }

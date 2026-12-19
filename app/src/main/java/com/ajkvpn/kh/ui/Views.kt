@@ -249,7 +249,7 @@ class SpinnerSelect @JvmOverloads constructor(ctx: Context, attrs: AttributeSet?
         val col = LinearLayout(ctx)
         col.orientation = VERTICAL
         col.setPadding(ctx.dpi(4), ctx.dpi(4), ctx.dpi(4), ctx.dpi(4))
-        val bg = Ui.rrect(pal.card, ctx.dp(12))
+        val bg = Ui.plain(pal.card, ctx.dp(12))
         bg.setStroke(ctx.dpi(1), Ui.alpha(pal.a, .28f))
         col.background = bg
         col.elevation = ctx.dp(8)
@@ -494,12 +494,12 @@ class ThemeTile(ctx: Context, val pal: Palette) : LinearLayout(ctx), Skinnable {
             rect.set(0f, 0f, w, h)
             fill.shader = null
             fill.color = pal.bg
-            if (pal.glass) {                          // Liquid Glass: the colour background, clipped to the tile
+            if (pal.style == Palette.STYLE_SPATIAL) {   // Spatial: the spotlight background, clipped to the tile
                 path.reset()
                 path.addRoundRect(rect, ctx.dp(16), ctx.dp(16), Path.Direction.CW)
                 c.save()
                 c.clipPath(path)
-                LiquidBackground.paint(c, RectF(rect), pal)
+                DepthDrawable.spatialBackground(pal).apply { setBounds(0, 0, w.toInt(), h.toInt()) }.draw(c)
                 c.restore()
             } else c.drawRoundRect(rect, ctx.dp(16), ctx.dp(16), fill)
             rect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f)
@@ -507,8 +507,15 @@ class ThemeTile(ctx: Context, val pal: Palette) : LinearLayout(ctx), Skinnable {
 
             val pad = ctx.dp(9)
             rect.set(pad, pad, w - pad, h - pad)
-            fill.color = pal.card
-            c.drawRoundRect(rect, ctx.dp(10), ctx.dp(10), fill)
+            if (pal.depth) {                          // Spatial / Neumorphism: the card is drawn with its depth (shadows)
+                val ins = DepthDrawable.insetOf(pal.style, true)
+                DepthDrawable(pal.style, pal.card, FloatArray(8) { ctx.dp(10) }, pal.dark, true).apply {
+                    setBounds((rect.left - ins).toInt(), (rect.top - ins).toInt(), (rect.right + ins).toInt(), (rect.bottom + ins).toInt())
+                }.draw(c)
+            } else {
+                fill.color = pal.card
+                c.drawRoundRect(rect, ctx.dp(10), ctx.dp(10), fill)
+            }
 
             val ip = ctx.dp(8)
             val x0 = pad + ip

@@ -38,7 +38,7 @@ fun confirmDialog(
     card.orientation = LinearLayout.VERTICAL
     card.gravity = Gravity.CENTER_HORIZONTAL
     card.setPadding(ctx.dpi(22), ctx.dpi(26), ctx.dpi(22), ctx.dpi(20))
-    card.background = Ui.rrect(p.card, ctx.dp(26))
+    card.background = Ui.plain(p.card, ctx.dp(26))
 
     // soft round badge with the icon
     val badge = FrameLayout(ctx)

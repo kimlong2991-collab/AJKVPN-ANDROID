@@ -51,12 +51,7 @@ class ThemedSheet(activity: AppCompatActivity, private val content: View) {
         closeX.setTextColor(p.mut)
         Ui.skin(content, p)
         val r = content.context.dp(26)
-        // Liquid Glass: see-through over the blurred screen (Android 12+); older Android cannot blur behind a window,
-        // so the sheet stays almost solid there to keep its text readable
-        val sheetColor = if (p.glass && android.os.Build.VERSION.SDK_INT < 31)
-            androidx.core.graphics.ColorUtils.compositeColors(Ui.alpha(p.card, if (p.dark) .55f else .80f), p.bg) and 0x00ffffff or (0xF2 shl 24)
-        else p.card
-        content.background = Ui.corners(sheetColor, r, r, 0f, 0f)
+        content.background = Ui.panel(p.card, r, r, 0f, 0f)
     }
 
     private val closeX = TextView(activity)
@@ -88,8 +83,8 @@ class ThemedSheet(activity: AppCompatActivity, private val content: View) {
         }
         dialog.setCanceledOnTouchOutside(false)       // tapping the dimmed background does not close the sheet
         dialog.window?.setDimAmount(0.6f)
-        // Liquid Glass on Android 12+: the screen behind the sheet is blurred (real frosted glass) and dimmed less
-        if (Themes.current.glass && android.os.Build.VERSION.SDK_INT >= 31) {
+        // Spatial & Depth on Android 12+: the screen behind the sheet is blurred (it sits in front, like a visionOS window)
+        if (Themes.current.style == Palette.STYLE_SPATIAL && android.os.Build.VERSION.SDK_INT >= 31) {
             dialog.window?.let { w ->
                 w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 w.attributes = w.attributes.apply { blurBehindRadius = ctx.dpi(28) }
