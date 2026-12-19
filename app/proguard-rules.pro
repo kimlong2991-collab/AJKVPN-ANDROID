@@ -67,3 +67,8 @@
 -keepclasseswithmembernames,includedescriptorclasses class * {
     native <methods>;
 }
+
+# Liquid Glass library (com.github.QWEA0:liquidglass): JNI and AGSL shader classes are looked up by name
+-keep class com.example.liquidglass.** { *; }
+-keep class com.example.blur.** { *; }
+-dontwarn com.example.liquidglass.**

@@ -379,13 +379,15 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------ theme
     private fun applyInsets() {
         b.content.setPadding(0, sbTop, 0, 0)
-        b.footer.setPadding(dpi(18), dpi(12), dpi(18), dpi(14) + sbBottom)
+        if (glassChrome.active) glassChrome.update(Themes.current, liquid, sbBottom)      // floating glass: above the nav bar
+        else b.footer.setPadding(dpi(18), dpi(12), dpi(18), dpi(14) + sbBottom)
         b.drawer.setPadding(dpi(12), dpi(22) + sbTop, dpi(12), dpi(16) + sbBottom)
         placeToast()
     }
 
     // Liquid Glass: one moving background for the window (kept, only its colours change during a theme fade)
     private var liquid: com.ajkvpn.kh.ui.LiquidBackground? = null
+    private val glassChrome by lazy { com.ajkvpn.kh.ui.GlassChrome(b) }      // real Liquid Glass footer (Android 13+)
     private var plainBg: ColorDrawable? = null
     private fun liquidBg(p: Palette): android.graphics.drawable.Drawable {
         if (p.glass) {
@@ -405,7 +407,8 @@ class MainActivity : AppCompatActivity() {
         updateSubInfo()
         val wb = liquidBg(p)
         if (window.decorView.background !== wb) window.setBackgroundDrawable(wb)
-        b.footer.background = Ui.corners(p.card, dp(26), dp(26), 0f, 0f)
+        glassChrome.update(p, if (p.glass) liquid else null, sbBottom)
+        b.footer.background = if (glassChrome.active) null else Ui.corners(p.card, dp(26), dp(26), 0f, 0f)
         b.drawer.background = Ui.corners(p.card, 0f, dp(28), dp(28), 0f)
         b.toastBox.background = Ui.rrect(p.card2, dp(99))
         WindowCompat.getInsetsController(window, b.root).apply {

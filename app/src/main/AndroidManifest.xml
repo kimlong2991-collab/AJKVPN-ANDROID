@@ -11,6 +11,9 @@
     <!-- only used by the QR scanner; asked when the scanner is opened -->
     <uses-permission android:name="android.permission.CAMERA" />
 
+    <!-- Liquid Glass library (Android 7+): only created on Android 13+ (ui/GlassChrome.kt), the app still installs on 5.x -->
+    <uses-sdk tools:overrideLibrary="com.example.liquidglass" />
+
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 

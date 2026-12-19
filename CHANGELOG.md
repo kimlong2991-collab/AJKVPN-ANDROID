@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.15 – real Liquid Glass (iOS 26 style)
+* versionCode 36, versionName 1.4.15.
+* Liquid Glass themes on Android 13+: the footer (selected server + power button) floats as a rounded glass panel over the
+  server list, rendered by QWEA0/Liquid-Glass-Android v2.0.11 (MIT, JitPack): real SDF refraction (the list bends in the
+  rim as it scrolls underneath), chromatic dispersion at the edge, backdrop blur, and a specular highlight that follows
+  the phone's tilt. Tinted with the theme's accent colour. `ui/GlassChrome.kt`.
+* Other themes, Android 12 and older, or a device where the library cannot start: the classic footer, as in 1.4.14.
+  Switching themes moves the footer in and out of the glass at once.
+
 ## 1.4.14 – Liquid Glass theme
 * versionCode 35, versionName 1.4.14.
 * New themes "Liquid Glass" and "Liquid Glass Dark" (Theme menu, first in the list; first install starts with Liquid Glass,
