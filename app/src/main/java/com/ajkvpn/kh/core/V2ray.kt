@@ -76,15 +76,6 @@ internal class V2Conn private constructor(private val p: Profile, private val ud
                 closer = { g.close() }
             }
             "xhttp", "splithttp" -> {
-                // alpn=h3: XHTTP stream-one over HTTP/3 (QUIC). Falls back to HTTP/2 when QUIC is blocked or unavailable.
-                val h = if (p.isH3()) H3Stream.tryOpen(p, H3Stream.Kind.V2RAY) else null
-                if (h != null) {
-                    readExact = { h.readFully(it, 0, it.size) }
-                    readSome = { h.readSome() }
-                    send = { h.write(it, 0, it.size) }
-                    closer = { h.close() }
-                    return
-                }
                 val x = V2XhttpStream.open(p)
                 readExact = { x.readFully(it, 0, it.size) }
                 readSome = { x.readSome() }
@@ -287,7 +278,6 @@ internal class V2Conn private constructor(private val p: Profile, private val ud
                 p.address = j.getString("add"); p.port = j.getString("port").toInt(); p.secret = j.getString("id")
                 net = j.optString("net", "tcp"); tls = j.optString("tls")
                 p.host = j.optString("host"); p.sni = j.optString("sni"); p.path = j.optString("path", "/")
-                p.alpn = Profile.normAlpn(j.optString("alpn"))
                 p.name = j.optString("ps", "V2RAY")
             } else {
                 val u = java.net.URI(link.substringBefore('#').trim())
@@ -298,7 +288,6 @@ internal class V2Conn private constructor(private val p: Profile, private val ud
                 p.address = u.host.trim('[', ']'); p.port = u.port; p.secret = u.userInfo
                 net = q["type"] ?: "tcp"; tls = q["security"] ?: ""
                 p.host = q["host"] ?: ""; p.sni = q["sni"] ?: ""
-                p.alpn = Profile.normAlpn(q["alpn"])
                 p.path = q["path"] ?: q["serviceName"] ?: "/"
                 if (net == "grpc" && q["serviceName"] != null) p.path = q["serviceName"] ?: ""
                 p.name = java.net.URLDecoder.decode(link.substringAfter('#', "V2RAY").replace("+", "%2B"), "UTF-8")
@@ -309,8 +298,6 @@ internal class V2Conn private constructor(private val p: Profile, private val ud
             // TLS server with an SNI but no host: the host is filled from the SNI (grpc authority, ws / xhttp Host header)
             if (p.security == "tls" && p.host.isBlank() && p.sni.isNotBlank()) p.host = p.sni
             if (p.path.isEmpty()) p.path = "/"
-            // HTTP/3 is an XHTTP option (with TLS); on any other transport the ALPN list is only a TLS detail
-            if (p.security != "tls" || (p.net != "xhttp" && p.net != "splithttp")) p.alpn = ""
             return p.toLink()
         }
     }

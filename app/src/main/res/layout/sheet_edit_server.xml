@@ -155,31 +155,6 @@
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/row_h3"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="12dp"
-            android:tag="row">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:tag="tx"
-                android:text="@string/h3"
-                android:textSize="14sp" />
-
-            <com.ajkvpn.kh.ui.SwitchView
-                android:id="@+id/sw_h3"
-                android:layout_width="50dp"
-                android:layout_height="30dp"
-                android:layout_marginStart="12dp" />
-        </LinearLayout>
-
-        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"

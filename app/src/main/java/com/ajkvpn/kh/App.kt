@@ -14,7 +14,6 @@ class App : Application() {
         // lock-link encryption: the developer's own key from build config (empty = built-in key)
         com.ajkvpn.kh.core.Profile.configureLock(BuildConfig.LOCK_KEY, BuildConfig.LOCK_AAD, BuildConfig.LOCK_ACCEPT_LEGACY)
         Store.init(this)
-        com.ajkvpn.kh.core.H3Stream.init(this)   // HTTP/3 (QUIC): Play services loads Cronet in the background
         Store.loadAsync()          // servers / subscriptions load in the background: the first screen never waits for them
         // stable device ID (same HWID shown in the menu) + name: the server's device limit counts by this ID
         com.ajkvpn.kh.core.AjkChannel.setDevice(Store.deviceUuid, "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} - Android")

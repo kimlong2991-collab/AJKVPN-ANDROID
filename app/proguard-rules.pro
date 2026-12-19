@@ -20,11 +20,6 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
-# Cronet (HTTP/3 / QUIC, core/H3Stream.java): the API is looked up by Play services' implementation by name
--keep class org.chromium.net.** { *; }
--dontwarn org.chromium.net.**
--keep class com.google.android.gms.net.** { *; }
-
 # ---------------------------------------------------------------------------
 # Hardening: make a decompiled/rebuilt APK as unreadable and as fragile to
 # patch as possible, on top of the shrinking/obfuscation isMinifyEnabled

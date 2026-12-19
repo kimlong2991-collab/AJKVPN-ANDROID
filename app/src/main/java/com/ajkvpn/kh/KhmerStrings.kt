@@ -258,8 +258,6 @@ object KhmerStrings {
             "TLS server name",
         "Allow self-signed certificate" to
             "អនុញ្ញាត Self-signed Certificate",
-        "HTTP/3 (QUIC): faster, lower ping" to
-            "HTTP/3 (QUIC): លឿនជាង Ping ទាបជាង",
         "Save" to
             "រក្សាទុក",
         "server IP (e.g. 203.0.113.10); a resolver can be set below" to

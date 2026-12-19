@@ -222,11 +222,7 @@ class EditServerSheet(
             val tls = b.sgSecurity.selected == 1 && !isSocksUi()
             b.colSni.visibility = if (tls) View.VISIBLE else View.GONE
             b.rowInsecure.visibility = if (tls) View.VISIBLE else View.GONE
-            // HTTP/3: XHTTP + TLS only (AJK XHTTP or V2RAY XHTTP)
-            val xh = curType() == Profile.TYPE_XHTTP || (isV2Ui() && v2Nets.getOrElse(b.sgV2net.selected) { "tcp" } == "xhttp")
-            b.rowH3.visibility = if (tls && xh) View.VISIBLE else View.GONE
         }
-        b.sgV2net.onPick = { v2Ui(); tlsVisibility() }
 
         // Proxy: AJK WS + None only (no TLS, no V2Ray). Only the on/off switch is shown; proxy + payload are filled from the address.
         var autoProxy = ""
@@ -316,7 +312,6 @@ class EditServerSheet(
             b.swCustomDns.put(p.resolver.isNotEmpty(), false)
             b.etSni.setText(p.sni)
             b.swInsecure.put(p.insecure, false)
-            b.swH3.put(p.alpn == "h3", false)
             autoProxy = if (p.address.isNotEmpty()) Profile.autoProxy(p.address, p.isTls, p.port) else ""
             autoPayload = if (p.address.isNotEmpty()) Profile.autoPayload(p.address) else ""
             b.swProxy.put(p.hasProxy(), false)
@@ -351,8 +346,6 @@ class EditServerSheet(
                 throw IllegalArgumentException(L10n.t("Custom DNS is on: enter host:port, e.g. 8.8.8.8:53 (VDNS also takes tls://host:853 or https://host/dns-query)"))
             p.sni = if (tls) b.etSni.text.toString().trim() else ""
             p.insecure = tls && b.swInsecure.checked
-            val xh = p.type == Profile.TYPE_XHTTP || (p.type == Profile.TYPE_V2RAY && p.net == "xhttp")
-            p.alpn = if (tls && xh && b.swH3.checked) "h3" else ""
             // proxy: AJK WS + None only, and only while the switch is on
             val proxyOn = p.type == Profile.TYPE_WS && !tls && b.swProxy.checked
             p.proxy = if (proxyOn) curProxy.ifEmpty { Profile.autoProxy(p.address, tls, p.port) } else ""

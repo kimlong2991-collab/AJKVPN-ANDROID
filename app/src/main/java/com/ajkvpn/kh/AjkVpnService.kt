@@ -216,7 +216,6 @@ class AjkVpnService : VpnService() {
             if (now - lastNetReset < 3000) return             // one change usually fires several callbacks
             lastNetReset = now
         }
-        com.ajkvpn.kh.core.H3Stream.reset()                   // UDP may work on the new network: try HTTP/3 again
         val s = stack
         val c = client
         val sh = share

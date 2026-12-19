@@ -29,7 +29,6 @@
     <string name="host">Host header (CDN / fronting)</string>
     <string name="sni">TLS server name (SNI)</string>
     <string name="insecure">Allow self-signed certificate</string>
-    <string name="h3">HTTP/3 (QUIC): faster, lower ping</string>
     <string name="paste_link">Fill from clipboard link</string>
     <string name="copy_link">Copy link</string>
     <string name="save">Save</string>

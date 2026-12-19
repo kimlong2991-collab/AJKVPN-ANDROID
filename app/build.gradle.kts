@@ -63,8 +63,8 @@ android {
         applicationId = "com.ajkvpn.kh"
         minSdk = 21
         targetSdk = 36
-        versionCode = 33
-        versionName = "1.4.12"
+        versionCode = 34
+        versionName = "1.4.13"
 
         buildConfigField("boolean", "SELF_UPDATE", (!playBuild).toString())
         buildConfigField("String", "UPDATE_URL", jstr(lockCfg("ajkUpdateUrl",
@@ -147,9 +147,4 @@ dependencies {
     // QR scanner. zxing core stays on 3.3.0: newer versions need Android 7+ (minSdk here is 21).
     implementation("com.journeyapps:zxing-android-embedded:4.3.0") { isTransitive = false }
     implementation("com.google.zxing:core:3.3.0")
-
-    // HTTP/3 (QUIC) for XHTTP links with alpn=h3: Cronet from Google Play services (Chrome's QUIC stack, loaded from
-    // Play services at run time, so the APK grows by ~100 KB only). Without Play services the app uses TCP as before.
-    implementation("org.chromium.net:cronet-api:119.6045.31")
-    implementation("com.google.android.gms:play-services-cronet:18.1.0")
 }

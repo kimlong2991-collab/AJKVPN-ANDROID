@@ -37,7 +37,15 @@ private const val NONCE_LEN = 4
 private const val POLL_LIMIT = 64
 private const val POLL_CREDITS = 3                // queries released per data response: ramps the queries in flight up fast
 private const val INIT_POLL_MS = 500L
-private const val MAX_POLL_MS = 10_000L
+private const val MAX_POLL_MS = 2_000L              // idle poll back-off ceiling (was 10 s: data waiting on the server sat there)
+// Queries in flight are credits: each query spends one, each answer WITH data gives some back. An answer lost on the way
+// (resolver / carrier drop) never gave its credit back, so over a long connection the credits leaked away and the downlink
+// was left with only KCP acks and the idle timer to carry it: VDNS got slower and slower until the VPN was reconnected.
+// While data moved in the last POLL_FLOOR_MS, the credits are topped up to POLL_FLOOR at most every POLL_REFILL_MS
+// (so at most ~16 extra queries a second: never a flood of empty polls).
+private const val POLL_FLOOR = 4
+private const val POLL_FLOOR_MS = 5_000L
+private const val POLL_REFILL_MS = 250L
 private const val IDLE_TIMEOUT_MS = 30_000L        // a short stall of the shared tunnel must not drop every connection
 private const val KEEPALIVE_MS = 2_000L
 private const val HANDSHAKE_TIMEOUT_MS = 15_000L
@@ -614,6 +622,7 @@ internal class VayTunnel private constructor(val session: VaySmuxSession, privat
             val cid = ByteArray(CLIENT_ID_LEN).also { rnd.nextBytes(it) }
             val kcp = VayKcpConn(rnd.nextInt(), mtu, KCP_SND_WINDOW, KCP_RCV_WINDOW)
             val polls = AtomicInteger(0)
+            val lastDataNs = java.util.concurrent.atomic.AtomicLong(0L)
             val dead = AtomicBoolean(false)
             val failure = { dead.set(true); kcp.close() }
 
@@ -629,6 +638,7 @@ internal class VayTunnel private constructor(val session: VaySmuxSession, privat
                     any = true
                 }
                 if (any) {
+                    lastDataNs.set(System.nanoTime())
                     repeat(POLL_CREDITS) { if (polls.get() < POLL_LIMIT) polls.incrementAndGet() }     // ramp the queries in flight up while data flows
                     kcp.kick()
                 }
@@ -648,8 +658,18 @@ internal class VayTunnel private constructor(val session: VaySmuxSession, privat
             // sender: one KCP packet per query, plus polls so the server can send us data
             val sender = Thread({
                 var delay = INIT_POLL_MS
+                var refillNs = 0L
                 try {
                     while (!kcp.closed) {
+                        val nowNs = System.nanoTime()
+                        if (nowNs - refillNs >= POLL_REFILL_MS * 1_000_000L && polls.get() < POLL_FLOOR &&
+                            (nowNs - lastDataNs.get()) / 1_000_000L < POLL_FLOOR_MS) {
+                            refillNs = nowNs
+                            while (true) {                       // refill credits lost with dropped answers (CAS: Android 5 has no updateAndGet)
+                                val c = polls.get()
+                                if (c >= POLL_FLOOR || polls.compareAndSet(c, POLL_FLOOR)) break
+                            }
+                        }
                         var pkt = kcp.awaitOut(delay) { polls.get() > 0 }
                         val timer = pkt == null && polls.get() == 0
                         if (polls.get() > 0 && !timer) polls.decrementAndGet()

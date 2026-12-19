@@ -5,7 +5,7 @@ import java.nio.charset.Charset;
 
 /**
  * One AJK server entry. Mirrors ajk/link.py:
- * ajk://SECRET@ADDRESS:PORT?type=ws|xhttp|dns|dns2&security=none|tls&path=/ajk&host=HOST&sni=SNI&insecure=1&alpn=h3
+ * ajk://SECRET@ADDRESS:PORT?type=ws|xhttp|dns|dns2&security=none|tls&path=/ajk&host=HOST&sni=SNI&insecure=1
  * &proxy=PROXYHOST:PORT&payload=TEMPLATE&hostcdn=HOST&dns_type=txt|dnskey#NAME
  * For type=dns, ADDRESS:PORT is the resolver (e.g. ipvps:53) and host is the NS-delegated zone (security=none).
  * For type=dns2 (AJKDNS2), ADDRESS:PORT is the server's own IP, dialled directly (no real resolver involved,
@@ -41,8 +41,6 @@ public final class Profile {
     public String host = "";
     public String sni = "";
     public boolean insecure = false;
-    /** "h3" = HTTP/3 over QUIC (UDP) for XHTTP (AJK and V2RAY VLESS / VMess), with TLS; "" = HTTP/2 / HTTP/1.1 as before. */
-    public String alpn = "";
     /** CDN host used for the [hostcdn] / [hostdomainvpscdn] placeholders of the payload (empty = the Host header). */
     public String hostcdn = "";
     /** HTTP proxy "host:port" the tunnel is dialled through (empty = direct). */
@@ -73,7 +71,7 @@ public final class Profile {
     public Profile copy() {
         Profile p = new Profile();
         p.secret = secret; p.address = address; p.port = port; p.type = type; p.security = security;
-        p.path = path; p.host = host; p.sni = sni; p.insecure = insecure; p.name = name; p.hostcdn = hostcdn; p.proxy = proxy; p.payload = payload; p.dnsType = dnsType; p.resolver = resolver; p.pubkey = pubkey; p.lock = lock; p.exp = exp; p.notice = notice; p.bind = bind; p.proto = proto; p.net = net; p.alpn = alpn;
+        p.path = path; p.host = host; p.sni = sni; p.insecure = insecure; p.name = name; p.hostcdn = hostcdn; p.proxy = proxy; p.payload = payload; p.dnsType = dnsType; p.resolver = resolver; p.pubkey = pubkey; p.lock = lock; p.exp = exp; p.notice = notice; p.bind = bind; p.proto = proto; p.net = net;
         return p;
     }
 
@@ -118,13 +116,6 @@ public final class Profile {
     public boolean isV2ray() { return TYPE_V2RAY.equals(type); }
 
     public boolean isTls() { return SEC_TLS.equals(security); }
-
-    /** XHTTP over HTTP/3 (QUIC): asked for by the link (alpn=h3), TLS on, an XHTTP transport and no HTTP proxy. */
-    public boolean isH3() {
-        if (!"h3".equals(alpn) || !isTls() || hasProxy()) return false;
-        if (isV2ray()) return "xhttp".equals(net) || "splithttp".equals(net);
-        return TYPE_XHTTP.equals(type);
-    }
 
     /** AJKDNS: DNS TXT/DNSKEY transport (resolver in address:port, delegated zone in host). */
     public boolean isDns() { return TYPE_DNS.equals(type); }
@@ -375,7 +366,6 @@ public final class Profile {
         }
         if (isV2ray()) sb.append("&proto=").append(proto).append("&net=").append(net);
         if (insecure) sb.append("&insecure=1");
-        if (alpn.length() > 0) sb.append("&alpn=").append(enc(alpn, "", true));
         if (lock) sb.append("&lock=1");
         if (exp > 0) sb.append("&exp=").append(exp);
         if (notice) sb.append("&notice=1");
@@ -588,7 +578,6 @@ public final class Profile {
         }
         String ins = map.containsKey("insecure") ? map.get("insecure") : "0";
         p.insecure = "1".equals(ins) || "true".equalsIgnoreCase(ins);
-        p.alpn = normAlpn(map.containsKey("alpn") ? map.get("alpn") : "");
         String lk = map.containsKey("lock") ? map.get("lock") : "0";
         p.lock = "1".equals(lk) || "true".equalsIgnoreCase(lk);
         try { p.exp = map.containsKey("exp") ? Long.parseLong(map.get("exp").trim()) : 0; } catch (NumberFormatException ex) { p.exp = 0; }
@@ -601,13 +590,6 @@ public final class Profile {
         p.name = nm.isEmpty() ? "AJK" : nm;
         p.validate();
         return p;
-    }
-
-    /** "h3" when the ALPN list of a link asks for HTTP/3 ("h3", "h3,h2", "h3,h2,http/1.1"), else "". */
-    public static String normAlpn(String a) {
-        if (a == null) return "";
-        for (String x : a.split(",")) if ("h3".equalsIgnoreCase(x.trim())) return "h3";
-        return "";
     }
 
     // ------------------------------------------------------------------ percent coding (python quote/unquote compatible)

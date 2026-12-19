@@ -11,9 +11,6 @@
     <!-- only used by the QR scanner; asked when the scanner is opened -->
     <uses-permission android:name="android.permission.CAMERA" />
 
-    <!-- Cronet (HTTP/3) libraries: used on Android 6+ only (checked in core/H3Stream.java), the app still installs on 5.x -->
-    <uses-sdk tools:overrideLibrary="org.chromium.net,com.google.android.gms.net,com.google.android.gms.cronet" />
-
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 

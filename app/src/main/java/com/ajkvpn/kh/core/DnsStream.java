@@ -61,7 +61,11 @@ final class DnsStream implements Stream {
     // resolver or operator is in front of it, instead of every session probing it separately.
     private static final int TOTAL_PIPE = 768;       // downlink polls in flight, all sessions together (at scale 1.0)
     private static final int TOTAL_WINDOW = 768;     // uplink data queries in flight, all sessions together (at scale 1.0)
-    private static final double SCALE0 = 1.0, SCALE_MIN = 0.06;
+    private static final double SCALE0 = 1.0, SCALE_MIN = 0.15;   // was 0.06: 46 polls for the whole app, far too few to recover
+    /** Seconds after the last cut before the common factor creeps back up even when there is little traffic to judge by. */
+    private static final double SCALE_HEAL_S = 3.0;
+    /** The shared UDP socket is replaced for new sessions after this long: some carriers slow down one long-lived UDP flow. */
+    private static final double HUB_MAX_AGE_S = 180.0;
     private static final double ADAPT_S = 0.30;      // how often the common factor is re-evaluated
     private static final double LOSS_HI = 0.08, LOSS_LO = 0.02;
     private static final int MIN_PIPE = 6;           // a session always keeps this much so it can never starve
@@ -96,6 +100,7 @@ final class DnsStream implements Stream {
     private static final java.util.concurrent.atomic.AtomicLong G_NEXT_MS = new java.util.concurrent.atomic.AtomicLong();
     private static final long[] G_SEEN = new long[2];          // ok / loss counts at the last evaluation (guarded by G_SEEN)
     private static volatile double G_SCALE = SCALE0;
+    private static volatile double G_CUT_AT = 0;            // when G_SCALE was last cut (seconds, now())
 
     /**
      * The phone moved to another network (or the VPN was started again): what was learned about the old path is wrong now.
@@ -106,6 +111,7 @@ final class DnsStream implements Stream {
     static void resetPath() {
         G_RTT = -1;
         G_SCALE = SCALE0;
+        G_CUT_AT = 0;
         synchronized (G_SEEN) { G_SEEN[0] = G_OK.get(); G_SEEN[1] = G_LOSS.get(); }
         Hub.retireAll();
     }
@@ -124,11 +130,18 @@ final class DnsStream implements Stream {
             G_SEEN[1] = loss;
         }
         long n = dOk + dLoss;
-        if (n < 30) return;                                    // too few answers to say anything
-        double rate = (double) dLoss / (double) n;
         double sc = G_SCALE;
-        if (rate > LOSS_HI) sc = Math.max(SCALE_MIN, sc * 0.6);
+        if (n < 30) {
+            // Too few answers to judge. Before, the factor then stayed where the last bad moment left it -- a short outage
+            // or a burst of loss pushed it to the minimum and light browsing never produced the 30 answers per 0.3 s it needed
+            // to climb back: dns / dns2 stayed slow for the rest of the connection. Now it heals with time.
+            if (sc < 1.0 && t - G_CUT_AT > SCALE_HEAL_S) G_SCALE = Math.min(1.0, sc + 0.05);
+            return;
+        }
+        double rate = (double) dLoss / (double) n;
+        if (rate > LOSS_HI) { sc = Math.max(SCALE_MIN, sc * 0.6); G_CUT_AT = t; }
         else if (rate < LOSS_LO) sc = Math.min(1.0, sc + 0.1);
+        else if (t - G_CUT_AT > SCALE_HEAL_S) sc = Math.min(1.0, sc + 0.02);   // steady light loss (2-8 %) no longer pins it low
         G_SCALE = sc;
     }
 
@@ -302,6 +315,7 @@ final class DnsStream implements Stream {
         private final HashMap<Integer, DnsStream> map = new HashMap<Integer, DnsStream>();
         private boolean retired;
         private int users;
+        private final double born = now();
 
         private Hub(String key, InetSocketAddress addr, int qtype) throws IOException {
             this.key = key;
@@ -318,6 +332,13 @@ final class DnsStream implements Stream {
             String k = addr.getAddress().getHostAddress() + ":" + addr.getPort() + "/" + qtype;
             synchronized (HUBS) {
                 Hub h = HUBS.get(k);
+                // old socket: new sessions get a fresh one (new source port, new NAT mapping); current sessions keep theirs
+                if (h != null && !h.retired && now() - h.born > HUB_MAX_AGE_S) {
+                    h.retired = true;
+                    HUBS.remove(k);
+                    if (h.users <= 0) h.sock.close();
+                    h = null;
+                }
                 if (h == null || h.retired) {
                     h = new Hub(k, addr, qtype);
                     HUBS.put(k, h);
@@ -921,7 +942,9 @@ final class DnsStream implements Stream {
         }
         rttFast = rttFast < 0 ? r : 0.7 * rttFast + 0.3 * r;
         double gr = G_RTT;
-        G_RTT = gr < 0 ? r : 0.9 * gr + 0.1 * Math.min(r, 3 * gr + 0.05);
+        // follows a FALL quickly: a busy moment (queues full) used to leave a high path RTT behind for every later
+        // session (long timers, slow first flight) until the network changed
+        G_RTT = gr < 0 ? r : (r < gr ? 0.7 * gr + 0.3 * r : 0.9 * gr + 0.1 * Math.min(r, 3 * gr + 0.05));
         double t = now();
         if (minRtt < 0 || r < minRtt || t - minRttAt > 10.0) {
             minRtt = r;

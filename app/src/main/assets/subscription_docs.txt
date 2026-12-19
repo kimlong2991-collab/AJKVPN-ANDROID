@@ -121,11 +121,6 @@ host       Host header / :authority (default = ADDRESS; with tls and no host the
            dns: the delegated zone. dns2: the tag. vdns: the tunnel domain (see below).
 sni        TLS server name (security=tls). Default = host, else ADDRESS.
 insecure   1 / true = accept any TLS certificate (default 0).
-alpn       h3 = XHTTP over HTTP/3 (QUIC, UDP) with security=tls: type=xhttp (AJK) or net=xhttp (V2RAY).
-           Needs Android 6+ with Google Play services and UDP of the same port open on the server
-           (rpanel: tick HTTP/3 on the XHTTP + TLS inbound). Not possible: the app uses XHTTP over TCP.
-           The certificate must be a real one (insecure=1 is not used for HTTP/3).
-           vless:// and vmess:// links: alpn=h3 (or h3,h2) is read the same way.
 hostcdn    CDN host used for [hostcdn] / [hostdomainvpscdn] in the payload (empty = same as the Host).
 proxy      host:port of an HTTP proxy the connection is made through (port default 80, IPv6 as [::1]:80).
            proxy=1 (also true / on / yes) = automatic: proxy = ADDRESS:80 (tls: ADDRESS:PORT) and the automatic payload (see PAYLOAD).

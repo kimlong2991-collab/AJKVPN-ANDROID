@@ -118,10 +118,10 @@ object Store {
     /** WARP model: false = WireGuard, true = usque (MASQUE). */
     var warpUsque: Boolean = false
     /** Proxy for the guests of this phone's hotspot. */
-    var shareHotspot: Boolean = true
+    var shareHotspot: Boolean = false
 
     /** TCP congestion control requested from the server: 0 = server default, 1 = BBR, 2 = CUBIC, 3 = BBR v2, 4 = BBR v3. */
-    var congestion: Int = CC_BBR
+    var congestion: Int = CC_BBR3
     var dnsCache: Boolean = true
     /** AJK-MUX (XTCP / XUDP): app connections share a few warm tunnels. Old servers are detected and get the old way. */
     var mux: Boolean = true
@@ -170,8 +170,10 @@ object Store {
         bypassLan = prefs.getBoolean(KEY_LAN, true)
         warp = prefs.getBoolean(KEY_WARP, false)
         warpUsque = prefs.getBoolean("warp_usque", false)
-        shareHotspot = prefs.getBoolean(KEY_SHARE, true)
-        congestion = prefs.getInt(KEY_CC, CC_BBR).let { if (it in 0..4) it else CC_BBR }
+        // First install (nothing saved yet): hotspot sharing off, BBR v3 (servers without it use BBR). Updates keep the
+        // user's own choice.
+        shareHotspot = prefs.getBoolean(KEY_SHARE, false)
+        congestion = prefs.getInt(KEY_CC, CC_BBR3).let { if (it in 0..4) it else CC_BBR3 }
         dnsCache = prefs.getBoolean(KEY_DNSCACHE, true)
         mux = prefs.getBoolean(KEY_MUX, true)
         muxSessions = prefs.getInt(KEY_MUXN, 4).let { if (it == 2 || it == 4 || it == 8) it else 4 }

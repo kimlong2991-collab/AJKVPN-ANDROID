@@ -163,7 +163,6 @@ public final class AjkClient implements Upstream {
     }
 
     private static boolean alive(Stream s) {
-        if (s instanceof H3Stream) return ((H3Stream) s).isAlive();
         return !(s instanceof XhttpStream) || ((XhttpStream) s).isAlive();
     }
 
@@ -179,7 +178,6 @@ public final class AjkClient implements Upstream {
 
     private Stream openWarm() throws IOException {
         if (Profile.TYPE_WS.equals(profile.type) && !wsRefused) return WsStream.open(profile);
-        if (profile.isH3()) { Stream h = H3Stream.tryOpen(profile, H3Stream.Kind.AJK); if (h != null) return h; }
         XhttpStream x = new XhttpStream(profile);
         if (!x.awaitReady(8000)) { x.close(); throw new IOException("xhttp warm-up timed out"); }
         return x;
@@ -322,7 +320,6 @@ public final class AjkClient implements Upstream {
     public String transportInUse() {
         if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5() || profile.isV2ray()) return profile.type;
         String t = Profile.TYPE_WS.equals(profile.type) && wsRefused ? Profile.TYPE_XHTTP : profile.type;
-        if (profile.isH3() && H3Stream.working(profile)) t = t + "+h3";
         return muxActive() ? t + "+mux" : t;
     }
 
@@ -332,11 +329,7 @@ public final class AjkClient implements Upstream {
         if (profile.isDnsLike()) return new DnsStream(profile, udp);
         if (Profile.TYPE_HTTPUPGRADE.equals(profile.type)) return HttpUpgradeStream.open(profile);
         if (Profile.TYPE_GRPC.equals(profile.type)) return GrpcStream.open(profile);
-        if (Profile.TYPE_XHTTP.equals(profile.type)) {
-            // alpn=h3: one HTTP/3 (QUIC) request carries both directions; QUIC blocked / no Cronet -> XHTTP over TCP
-            if (profile.isH3()) { Stream h = H3Stream.tryOpen(profile, H3Stream.Kind.AJK); if (h != null) return h; }
-            return new XhttpStream(profile);
-        }
+        if (Profile.TYPE_XHTTP.equals(profile.type)) return new XhttpStream(profile);
         if (Profile.TYPE_WS.equals(profile.type) && !wsRefused) {
             try {
                 return WsStream.open(profile);

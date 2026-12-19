@@ -137,7 +137,7 @@ class ServerAdapter(
                     }
                     Profile.TYPE_VAYDNS -> "vdns"
                     else -> "ws"
-                } + if (p.isH3) " h3" else "",
+                },
                 security = if (p.isTls) "tls" else "none",
                 ping = if (PingQueue.waiting(s.id)) ServerEntry.PING_TESTING else s.pingMs,
                 selected = s.id == Store.selectedId,

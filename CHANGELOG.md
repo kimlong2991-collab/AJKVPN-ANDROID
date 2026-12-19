@@ -1,14 +1,16 @@
 # Changelog
 
-## 1.4.12 – HTTP/3 (QUIC) for AJK and V2RAY XHTTP
-* versionCode 33, versionName 1.4.12.
-* New: XHTTP over HTTP/3 for AJK (type=xhttp) and V2RAY VLESS / VMess (net=xhttp), with TLS. Link: `alpn=h3`; edit
-  sheet: switch "HTTP/3 (QUIC)". One QUIC request carries both directions (stream-one), `core/H3Stream.java`.
-* QUIC from Cronet in Google Play services (Chrome's stack), forced for the server, connection migration on Wi-Fi <->
-  mobile. No TCP head-of-line blocking: steadier ping in games and calls when the network loses packets.
-* Fallback: no Play services, Android 5, UDP blocked, self-signed certificate or a server without HTTP/3 -> XHTTP over
-  TCP as before; QUIC is tried again after 60 s or after a network change. The list shows "xhttp h3".
-* HTTP/3 servers use the Java client (the Rust core keeps the packet engine). Server: rpanel 0.5.0 (HTTP/3 for AJK too).
+## 1.4.13 – DNS / DNS2 / VDNS stay fast on long connections
+* versionCode 34, versionName 1.4.13 (HTTP/3 test build 1.4.12 removed; this builds on 1.4.11).
+* First install: Share VPN over hotspot is OFF, congestion control BBR v3 (the server uses BBR where it has no BBR v3).
+  Updates keep the user's own settings.
+* DNS / DNS2: the shared speed factor (cut when answers go missing) now heals with time. Before, a short outage pushed it
+  to the minimum and light traffic never let it climb back: slow until the VPN was reconnected. Minimum raised 0.06 -> 0.15,
+  steady light loss (2-8 %) no longer pins it low.
+* DNS / DNS2: the remembered path RTT follows a fall quickly (a busy moment no longer leaves long timers behind); new
+  sessions get a fresh UDP socket every 3 minutes (some carriers slow down one long-lived UDP flow).
+* VDNS: query credits lost with dropped answers are refilled while data moves (max ~16 extra queries/s), idle poll
+  back-off ceiling 10 s -> 2 s. Before, VDNS got slower the longer it stayed connected.
 
 ## 1.4.11 – WARP: connected = internet runs
 * versionCode 32, versionName 1.4.11.

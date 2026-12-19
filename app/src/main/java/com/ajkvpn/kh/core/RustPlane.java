@@ -19,8 +19,6 @@ public final class RustPlane implements DataPlane {
 
     /** Transports the Rust core dials itself; everything else goes through the Java client. */
     public static boolean nativeTransport(Profile p) {
-        // XHTTP over HTTP/3 is carried by the Java client (Cronet QUIC); the Rust core then runs only the packet engine
-        if (p.isH3()) return false;
         return Profile.TYPE_WS.equals(p.type) || Profile.TYPE_XHTTP.equals(p.type);
     }
 
