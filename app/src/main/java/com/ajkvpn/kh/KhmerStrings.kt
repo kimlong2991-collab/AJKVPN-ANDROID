@@ -15,18 +15,6 @@ object KhmerStrings {
             "គ្មានផ្ទាំងរូបភាព",
         "Dim" to
             "ធ្វើឲ្យស្រអាប់",
-        "App logo" to
-            "ឡូហ្គោ App",
-        "Use your own picture as the logo. Add it to the home screen as an icon." to
-            "ប្រើរូបរបស់អ្នកជាឡូហ្គោ។ ដាក់វានៅលើអេក្រង់ដើមជារូបតំណាង។",
-        "Add to home screen" to
-            "ដាក់លើអេក្រង់ដើម",
-        "Logo set" to
-            "បានដាក់ឡូហ្គោ",
-        "Confirm to add the icon to your home screen" to
-            "សូមបញ្ជាក់ដើម្បីដាក់រូបតំណាងលើអេក្រង់ដើម",
-        "Your launcher can't add icons from apps" to
-            "Launcher របស់អ្នកមិនអនុញ្ញាតឲ្យ App ដាក់រូបតំណាងទេ",
         "Wallpaper set · Smart theme from its colours" to
             "បានដាក់ផ្ទាំងរូបភាព · Theme Smart តាមពណ៌រូប",
         "Could not use this image" to

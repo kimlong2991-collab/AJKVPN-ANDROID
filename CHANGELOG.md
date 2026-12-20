@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.21 – own logo removed, wallpaper kept
+* versionCode 42, versionName 1.4.21.
+* Theme > App logo removed (picture logo, home-screen logo shortcut, INSTALL_SHORTCUT permission). The header keeps the
+  animated logo, the drawer and update window the normal icon.
+* `AppLogo.cleanup` on start: deletes a saved logo picture, disables the logo shortcut (a pinned one shows greyed and
+  can be removed), and switches 1.4.17 coloured icons back to the normal icon.
+* Kept: wallpaper, Dim slider, Smart theme from the wallpaper's colours, 80 % cards over a wallpaper.
+
+## 1.4.20 – home-screen logo icon asked at once
+* versionCode 41, versionName 1.4.20.
+* Choosing an own logo now asks the launcher right away to add a home-screen icon with it (an app can't replace its
+  real launcher icon with a picture). The message has a "Settings" button to the app's settings page, because Xiaomi /
+  Oppo / Vivo / Realme drop the request silently until "Home screen shortcuts" is allowed there.
+
 ## 1.4.19 – own logo in the menu drawer
 * versionCode 40, versionName 1.4.19.
 * Fix: the menu drawer header kept the built-in icon after choosing / removing an own logo. It now shows the same

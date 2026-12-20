@@ -541,9 +541,6 @@ class ThemeSheet(private val activity: AppCompatActivity) {
     private val wallNone = TextView(ctx)
     private val wallRemove = com.ajkvpn.kh.ui.FitTextView(ctx)
     private val dimRow = LinearLayout(ctx)
-    private val logoThumb = android.widget.ImageView(ctx)
-    private val logoRemove = com.ajkvpn.kh.ui.FitTextView(ctx)
-    private val logoPin = com.ajkvpn.kh.ui.FitTextView(ctx)
     private lateinit var root: LinearLayout
 
     private fun sectionTitle(t: String) = TextView(ctx).apply {
@@ -589,14 +586,6 @@ class ThemeSheet(private val activity: AppCompatActivity) {
         wallNone.visibility = if (bmp != null) View.GONE else View.VISIBLE
         wallRemove.visibility = if (bmp != null) View.VISIBLE else View.GONE
         dimRow.visibility = if (bmp != null) View.VISIBLE else View.GONE
-    }
-
-    /** Own logo: preview (or the built-in one), Remove / Add to home screen only when there is one. */
-    private fun showLogo() {
-        val bmp = com.ajkvpn.kh.ui.AppLogo.bitmap()
-        if (bmp != null) logoThumb.setImageBitmap(bmp) else logoThumb.setImageResource(com.ajkvpn.kh.R.mipmap.ic_launcher)
-        logoRemove.visibility = if (bmp != null) View.VISIBLE else View.GONE
-        logoPin.visibility = if (bmp != null && com.ajkvpn.kh.ui.AppLogo.canPin(ctx)) View.VISIBLE else View.GONE
     }
 
     fun show() {
@@ -696,52 +685,6 @@ class ThemeSheet(private val activity: AppCompatActivity) {
             Ui.skin(root, Themes.current)
         }
         showWallpaper()
-
-        // ---- own logo: any picture, in the app header and (optionally) as a home-screen icon
-        body.addView(sectionTitle("App logo"), lp().apply { topMargin = ctx.dpi(18); bottomMargin = ctx.dpi(4) })
-        body.addView(TextView(ctx).apply {
-            text = L10n.t("Use your own picture as the logo. Add it to the home screen as an icon.")
-            textSize = 12f
-            tag = "mut"
-        }, lp().apply { bottomMargin = ctx.dpi(10) })
-        val lrow = LinearLayout(ctx)
-        lrow.orientation = LinearLayout.HORIZONTAL
-        lrow.gravity = android.view.Gravity.CENTER_VERTICAL
-        logoThumb.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-        logoThumb.outlineProvider = object : android.view.ViewOutlineProvider() {
-            override fun getOutline(v: View, o: android.graphics.Outline) { o.setOval(0, 0, v.width, v.height) }
-        }
-        logoThumb.clipToOutline = true
-        lrow.addView(logoThumb, LinearLayout.LayoutParams(ctx.dpi(64), ctx.dpi(64)).apply { marginEnd = ctx.dpi(12) })
-        fun btn(t: String, tg: String) = com.ajkvpn.kh.ui.FitTextView(ctx).apply {
-            text = L10n.t(t)
-            gravity = android.view.Gravity.CENTER
-            textSize = 14f
-            if (tg == "btn") typeface = Typeface.DEFAULT_BOLD
-            tag = tg
-            setPadding(ctx.dpi(16), ctx.dpi(10), ctx.dpi(16), ctx.dpi(10))
-            isClickable = true
-            isFocusable = true
-        }
-        val chooseLogo = btn("Choose image", "btn")
-        for ((v, t) in listOf(logoPin to "Add to home screen", logoRemove to "Remove")) {
-            v.text = L10n.t(t); v.gravity = android.view.Gravity.CENTER; v.textSize = 14f; v.tag = "ghost"
-            v.setPadding(ctx.dpi(16), ctx.dpi(10), ctx.dpi(16), ctx.dpi(10)); v.isClickable = true; v.isFocusable = true
-        }
-        val lbtns = LinearLayout(ctx)
-        lbtns.orientation = LinearLayout.VERTICAL
-        lbtns.addView(chooseLogo, lp())
-        lbtns.addView(logoPin, lp().apply { topMargin = ctx.dpi(8) })
-        lbtns.addView(logoRemove, lp().apply { topMargin = ctx.dpi(8) })
-        lrow.addView(lbtns, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT).apply { weight = 1f })
-        body.addView(lrow, lp().apply { bottomMargin = ctx.dpi(6) })
-        chooseLogo.setOnClickListener { (activity as? MainActivity)?.chooseLogo { showLogo() } }
-        logoPin.setOnClickListener { (activity as? MainActivity)?.pinLogo() }
-        logoRemove.setOnClickListener {
-            (activity as? MainActivity)?.removeLogo()
-            showLogo()
-        }
-        showLogo()
 
         val scroll = ScrollView(ctx)
         scroll.overScrollMode = View.OVER_SCROLL_NEVER

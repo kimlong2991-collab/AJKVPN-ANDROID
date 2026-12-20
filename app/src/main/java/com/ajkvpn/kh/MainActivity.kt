@@ -149,47 +149,6 @@ open class MainActivity : AppCompatActivity() {
         skinAll(Themes.current)
     }
 
-    // ------------------------------------------------------------------ own logo (Settings > Theme > App logo)
-    private var logoDone: (() -> Unit)? = null
-    private val logoPick = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@registerForActivityResult
-        val done = logoDone
-        Thread({
-            val r = try { Result.success(com.ajkvpn.kh.ui.AppLogo.set(this, uri)) } catch (e: Throwable) { Result.failure(e) }
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                r.onSuccess {
-                    logoAnim()?.stop()
-                    com.ajkvpn.kh.ui.AppLogo.show(b.ivLogo)
-                    com.ajkvpn.kh.ui.AppLogo.showStill(b.ivDrawerLogo)
-                    toastSuccess(L10n.t("Logo set"))
-                }.onFailure { toast(L10n.t("Could not use this image") + ": " + (it.message ?: "")) }
-                done?.invoke()
-            }
-        }, "ajk-logo").apply { isDaemon = true }.start()
-    }
-
-    /** Opens the gallery / file picker for the app logo; [done] runs after it was applied. */
-    fun chooseLogo(done: () -> Unit) {
-        logoDone = done
-        try { logoPick.launch("image/*") } catch (e: Exception) { toast(L10n.t("No app to pick an image")) }
-    }
-
-    /** Back to the built-in animated logo. */
-    fun removeLogo() {
-        com.ajkvpn.kh.ui.AppLogo.clear(this)
-        com.ajkvpn.kh.ui.AppLogo.show(b.ivLogo)
-        com.ajkvpn.kh.ui.AppLogo.showStill(b.ivDrawerLogo)
-        logoFades()
-        startLogo()
-    }
-
-    /** Home-screen icon with the own logo. */
-    fun pinLogo() {
-        if (com.ajkvpn.kh.ui.AppLogo.pin(this)) toast(L10n.t("Confirm to add the icon to your home screen"))
-        else toast(L10n.t("Your launcher can't add icons from apps"))
-    }
-
     /** Wallpaper dim changed (slider): repaint the background only. */
     fun wallpaperDimChanged() { window.setBackgroundDrawable(windowBg(Themes.current)) }
 
@@ -251,7 +210,7 @@ open class MainActivity : AppCompatActivity() {
         Themes.init(this)
         Store.init(this)
         com.ajkvpn.kh.ui.Wallpaper.init(this)
-        com.ajkvpn.kh.ui.AppLogo.init(this)
+        com.ajkvpn.kh.ui.AppLogo.cleanup(this)       // 1.4.17-1.4.20 icon / logo choices are gone
         window.setBackgroundDrawable(windowBg(Themes.current))
         b = ActivityMainBinding.inflate(layoutInflater)
         L10n.views(b.root)              // fixed layout texts (before any data is bound)
@@ -305,8 +264,6 @@ open class MainActivity : AppCompatActivity() {
         // header logo: soft cross-fade between the eye-glow frames with no light flash. Only the OLD frame fades out
         // (drawn on top of the new one, which is already fully opaque). Fading both at once made the two frames
         // half-transparent together and the light background behind the logo shone through on every frame change.
-        com.ajkvpn.kh.ui.AppLogo.show(b.ivLogo)        // the user's own logo, or the animated one
-        com.ajkvpn.kh.ui.AppLogo.showStill(b.ivDrawerLogo)   // same logo in the menu drawer header
         logoFades()
         mood = LogoMood(b.logoBox, b.ivLogo, b.logoAngryRing, b.logoAnger)
 

@@ -67,7 +67,7 @@ class UpdateSheet(private val activity: AppCompatActivity) {
 
         // app icon inside the progress ring
         val icon = ImageView(ctx)
-        com.ajkvpn.kh.ui.AppLogo.showStill(icon)
+        icon.setImageResource(R.drawable.icon)
         icon.scaleType = ImageView.ScaleType.CENTER_CROP
         icon.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) { outline.setOval(0, 0, view.width, view.height) }
