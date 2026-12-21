@@ -63,8 +63,8 @@ android {
         applicationId = "com.ajkvpn.kh"
         minSdk = 21
         targetSdk = 36
-        versionCode = 44
-        versionName = "1.4.23"
+        versionCode = 42
+        versionName = "1.4.21"
 
         buildConfigField("boolean", "SELF_UPDATE", (!playBuild).toString())
         buildConfigField("String", "UPDATE_URL", jstr(lockCfg("ajkUpdateUrl",

@@ -132,7 +132,6 @@ dns_type   record type (aliases: dnsrecord, record, qtype). Default txt.
            dns / dns2: txt (text, 16) | dnskey (key, 48) | null (raw, 10)
            vdns: txt | null | cname | ns | mx | srv | a | aaaa | caa
 pubkey     vdns only, REQUIRED: server Noise public key, 64 hex characters.
-key        ez only, REQUIRED: the EZ tunnel key (five groups of five, e.g. gv0p7-kzzsy-06xkr-bft3d-pjdrj).
 proto      v2ray only: vless | vmess
 net        v2ray only: tcp | ws | grpc | httpupgrade | xhttp (splithttp)
 lock       1 = locked profile: host / secret / settings hidden, no edit / copy / share. (&lock=1)
@@ -160,9 +159,6 @@ vdns          VayDNS (KCP + Noise + smux over DNS). security MUST be none. host 
 socks5        Plain SOCKS5 server. security MUST be none. ADDRESS:PORT = the proxy (default port 1080).
               SECRET = user:password (the part before the first ':' is the user; empty secret = no login: ajk://@host:1080?type=socks5).
               No path, host or proxy keys. User and password max 255 bytes each.
-ez            EZ Tunnel (Noise IK, EZTunnel stream protocol) from an rpanel EZ inbound. Link: ez://SECRET@ADDRESS:PORT?type=ws|httpupgrade|grpc|xhttp
-              &security=none|tls&path=%2Fez&key=TUNNELKEY&host=..&sni=..#NAME. type = the carrier (like AJK); key is REQUIRED.
-              One session carries many TCP connections and UDP flows (own flow control). Proxy + payload only with type=ws + security none.
 v2ray         VLESS / VMESS. Do not write it by hand: put a normal vless:// or vmess:// link in the subscription (or import it);
               the app turns it into type=v2ray&proto=vless|vmess&net=tcp|ws|grpc|httpupgrade|xhttp. SECRET = user UUID.
               Supported: security none or tls; vless flow is ignored (plain VLESS); vmess alterId must be 0, no header obfuscation.

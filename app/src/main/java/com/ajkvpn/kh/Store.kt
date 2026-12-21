@@ -69,7 +69,7 @@ object Store {
     /** Bump when the VPN data disclosure changes in a material way: the user is then asked again. */
     const val CONSENT_VERSION = 1
 
-    private val LINK_RE = Regex("(?:ajk|ez|vless|vmess)://[^\\s\"'<>]+", RegexOption.IGNORE_CASE)
+    private val LINK_RE = Regex("(?:ajk|vless|vmess)://[^\\s\"'<>]+", RegexOption.IGNORE_CASE)
 
     private lateinit var prefs: SharedPreferences
     // The lists are filled by loadData() on a background thread right after the app starts, so the first screen never waits for

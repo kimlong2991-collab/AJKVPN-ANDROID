@@ -39,29 +39,6 @@ public final class AjkClient implements Upstream {
         Profile c = p.copy();
         c.validate();
         this.profile = c;
-        this.carrier = (c.isEz() && !c.isEzKcp()) ? new AjkClient(c.carrier()) : null;
-    }
-
-    // ---- EZ Tunnel: sessions (Noise IK) over a plain AJK carrier stream, shared by all connections
-    private final AjkClient carrier;
-    private volatile EzPool ezPool;
-
-    private synchronized EzPool ez() {
-        if (ezPool == null) {
-            ezPool = new EzPool(new EzDialer() {
-                public EzSession dial() throws IOException { return dialEz(); }
-            }, 3, 8000);
-        }
-        return ezPool;
-    }
-
-    private EzSession dialEz() throws IOException {
-        Stream s = profile.isEzKcp() ? EzKcpStream.open(profile.address, profile.port) : carrier.openStream(false);
-        return EzSession.open(s, EzCrypto.parseKey(profile.ezKey), profile.secret, 10000);
-    }
-
-    private EzStream ezOpen(boolean udp, String host, int port) throws IOException {
-        return ez().open(udp, host, port);
     }
 
     public Profile profile() { return profile; }
@@ -74,7 +51,6 @@ public final class AjkClient implements Upstream {
         poolOn = on;
         Mux.Pool m = mux;
         if (on && m != null) m.warm();                 // first mux tunnel is ready before the first app connection
-        if (on && profile.isEz()) ez().warm();
         if (on) {
             lastUse = System.currentTimeMillis();
             startKeeper();
@@ -90,7 +66,6 @@ public final class AjkClient implements Upstream {
 
     /** Turns mux on (sessions = parallel tunnels, 1..8). Only for AJK stream transports; VAYDNS has its own smux. */
     public void setMux(boolean on, int sessions) {
-        if (profile.isEz()) { ez().setMax(on ? sessions : 1); return; }       // EZ always multiplexes; the setting only picks the number of tunnels
         Mux.Pool old = mux;
         if (!on || !muxable()) {
             mux = null;
@@ -114,7 +89,7 @@ public final class AjkClient implements Upstream {
     }
 
     private boolean muxable() {
-        return !(profile.isVayDns() || profile.isSocks5() || profile.isV2ray() || profile.isEz());
+        return !(profile.isVayDns() || profile.isSocks5() || profile.isV2ray());
     }
 
     private Mux.Session dialMux(boolean slow) throws IOException {
@@ -128,10 +103,6 @@ public final class AjkClient implements Upstream {
         Mux.Pool m = mux;
         mux = null;
         if (m != null) m.close();
-        EzPool ep = ezPool;
-        ezPool = null;
-        if (ep != null) ep.close();
-        if (carrier != null) carrier.shutdown();
         stopKeeper();
         closePool();
         if (profile.isVayDns()) VayDns.reset();
@@ -144,16 +115,12 @@ public final class AjkClient implements Upstream {
     public void resetConnections() {
         Mux.Pool m = mux;
         if (m != null) m.killAll("network changed");    // streams on it fail now: apps reconnect at once
-        EzPool ep = ezPool;
-        if (ep != null) ep.killAll("network changed");
-        if (carrier != null) carrier.resetConnections();
         closePool();
         if (profile.isVayDns()) VayDns.reset();         // the tunnel's UDP/TLS sockets belong to the old network
         Transport.forgetAll();
         synchronized (pool) { noFillUntil = 0; }
         if (poolOn) { lastUse = System.currentTimeMillis(); refill(); }
         if (m != null && poolOn) m.warm();
-        if (ep != null && poolOn) ep.warm();
     }
 
     /** Replaces pooled connections before they expire, so a new flow always finds a fresh one (while the VPN is in use). */
@@ -201,7 +168,7 @@ public final class AjkClient implements Upstream {
 
     private boolean poolable() {
         if (muxActive()) return false;                 // mux keeps its own warm tunnels
-        if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5() || profile.isV2ray() || profile.isEz()) return false;
+        if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5() || profile.isV2ray()) return false;
         if (Profile.TYPE_GRPC.equals(profile.type) || Profile.TYPE_HTTPUPGRADE.equals(profile.type)) return false;
         // XHTTP is pooled too: without it every new flow paid two extra TCP+TLS handshakes plus the GET/POST round
         // trips before its first byte moved, which is what made XHTTP feel slow. Set POOL_XHTTP = false to go back.
@@ -302,7 +269,6 @@ public final class AjkClient implements Upstream {
         }
         if (profile.isSocks5()) return Socks5.openTcp(profile, host, port);
         if (profile.isV2ray()) return Tunnel.v2(V2Conn.open(profile, false, host, port));
-        if (profile.isEz()) return Tunnel.ez(ezOpen(false, host, port));
         Mux.Pool m = mux;
         if (m != null && !m.unsupported) {
             try { return Tunnel.mux(m.open(false, host, port)); }
@@ -316,7 +282,6 @@ public final class AjkClient implements Upstream {
         if (isLocalDns(host, port)) return new UdpTunnel(new java.net.DatagramSocket(), resolvers());
         if (profile.isSocks5()) return Socks5.openUdp(profile, host, port);
         if (profile.isV2ray()) return UdpTunnel.v2(V2Conn.open(profile, true, host, port));
-        if (profile.isEz()) return UdpTunnel.ez(ezOpen(true, host, port));
         Mux.Pool m = mux;
         if (m != null && !m.unsupported) {
             try { return UdpTunnel.mux(m.open(true, host, port)); }
@@ -353,14 +318,13 @@ public final class AjkClient implements Upstream {
 
     /** Actual transport name in use (may differ from profile type when WS fell back to XHTTP). */
     public String transportInUse() {
-        if (profile.isEz()) return "ez+" + profile.net;
         if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5() || profile.isV2ray()) return profile.type;
         String t = Profile.TYPE_WS.equals(profile.type) && wsRefused ? Profile.TYPE_XHTTP : profile.type;
         return muxActive() ? t + "+mux" : t;
     }
 
     private Stream openStream(boolean udp) throws IOException {
-        if (profile.isSocks5() || profile.isV2ray() || profile.isEz()) throw new IOException("This server type has no AJK stream");
+        if (profile.isSocks5() || profile.isV2ray()) throw new IOException("This server type has no AJK stream");
         if (profile.isVayDns()) return new VayStream(VayDns.open(profile));
         if (profile.isDnsLike()) return new DnsStream(profile, udp);
         if (Profile.TYPE_HTTPUPGRADE.equals(profile.type)) return HttpUpgradeStream.open(profile);
@@ -442,19 +406,6 @@ public final class AjkClient implements Upstream {
     }
 
     private long latencyNow(int timeoutMs, Mux.Session[] held) throws IOException {
-        if (profile.isEz()) {
-            EzSession s = dialEz();
-            try {
-                EzStream m = s.openStream(false, "1.1.1.1", 443);
-                m.awaitStatus();                                  // end to end: the server reaches the internet
-                m.close();
-                double best = Double.MAX_VALUE;
-                for (int i = 0; i < 4; i++) best = Math.min(best, s.rtt(timeoutMs));
-                return Math.max(1L, Math.round(best));
-            } finally {
-                s.kill("latency test done");
-            }
-        }
         if (muxable()) {
             try {
                 Mux.Session s = dialMux(profile.isDnsLike());

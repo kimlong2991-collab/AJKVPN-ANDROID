@@ -1,16 +1,5 @@
 # Changelog
 
-## 1.4.23 – EZ Tunnel
-* versionCode 44, versionName 1.4.23.
-* New transport EZ (editor: type EZ, network WS / XHTTP / gRPC / HTTPUPGRADE, EZ tunnel key). It speaks the EZTunnel 0.16 stream
-  protocol (Noise_IK_25519_ChaChaPoly_BLAKE2s, HKDF-SHA256 session keys, key epochs with REKEY, Open / Data / Credit frames) to an
-  rpanel EZ inbound. One session carries many TCP connections and UDP flows with their own credit flow control; sessions are
-  pinged and replaced like AJK-MUX ones. Link: `ez://SECRET@host:port?type=ws&security=tls&path=/ez&key=xxxxx-xxxxx-xxxxx-xxxxx-xxxxx`.
-* Network "KCP / FEC-UDP": the EZ session over KCP on UDP with a 10+1 FEC envelope (any one lost datagram of ten is rebuilt), no TLS
-  (`core/EzKcp.kt`; the layout is the same as rpanel's `ez_fec.rs`).
-* Code: `core/Ez.kt` (EzCrypto, EzSession, EzStream, EzPool), `Profile` type `ez` (+ `ezKey`, `carrier()`), `AjkClient` hooks.
-* The experimental UDP transport of 1.4.22 is removed.
-
 ## 1.4.21 – own logo removed, wallpaper kept
 * versionCode 42, versionName 1.4.21.
 * Theme > App logo removed (picture logo, home-screen logo shortcut, INSTALL_SHORTCUT permission). The header keeps the

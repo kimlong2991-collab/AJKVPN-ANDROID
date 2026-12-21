@@ -24,14 +24,11 @@ public final class Tunnel {
 
     /** A stream inside an AJK-MUX session (XTCP). */
     private Mux.MStream mux;
-    private EzStream ez;
-    static Tunnel ez(EzStream m) { Tunnel t = new Tunnel((AjkChannel) null); t.ez = m; return t; }
     static Tunnel mux(Mux.MStream m) { Tunnel t = new Tunnel((AjkChannel) null); t.mux = m; return t; }
 
     public void write(byte[] b, int off, int len) throws IOException {
         if (v2 != null) { v2.write(b, off, len); return; }
         if (mux != null) { mux.write(b, off, len); return; }
-        if (ez != null) { ez.write(b, off, len); return; }
         if (sock != null) { sock.getOutputStream().write(b, off, len); sock.getOutputStream().flush(); return; }
         chan.send(b, off, len);
     }
@@ -39,7 +36,6 @@ public final class Tunnel {
     public void shutdownOutput() throws IOException {
         if (v2 != null) { v2.finish(); return; }
         if (mux != null) { mux.finish(); return; }
-        if (ez != null) { ez.finish(); return; }
         if (sock != null) { sock.shutdownOutput(); return; }
         chan.sendEof();
     }
@@ -47,7 +43,6 @@ public final class Tunnel {
     /** Waits for (and validates) the server's connect status only. */
     public void awaitConnected() throws IOException {
         if (mux != null) { if (!statusChecked) { mux.awaitStatus(); statusChecked = true; } return; }
-        if (ez != null) { if (!statusChecked) { ez.awaitStatus(); statusChecked = true; } return; }
         if (!statusChecked && chan != null) {
             byte[] st = chan.recv();
             if (st.length != 1 || st[0] != 0) throw new IOException("remote connect failed");
@@ -60,7 +55,6 @@ public final class Tunnel {
         awaitConnected();
         if (v2 != null) return v2.read();
         if (mux != null) return mux.read();
-        if (ez != null) return ez.read();
         if (sock != null) {
             byte[] buf = new byte[AjkChannel.MAX_PAYLOAD];
             int n = sock.getInputStream().read(buf);
@@ -76,7 +70,6 @@ public final class Tunnel {
         closed = true;
         if (v2 != null) { v2.close(); return; }
         if (mux != null) { mux.close(); return; }
-        if (ez != null) { ez.close(); return; }
         if (sock != null) { try { sock.close(); } catch (IOException ignored) { } return; }
         chan.close();
     }
