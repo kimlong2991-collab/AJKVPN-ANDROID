@@ -1,22 +1,26 @@
 # Changelog
 
-## 1.4.22 – UDP transport
+## 1.4.22 – UDP transport (full IP tunnel)
 * versionCode 43, versionName 1.4.22.
-* New transport **UDP** (`type=udp`, Transport > UDP in the editor): KCP + Noise + smux over plain UDP datagrams, the
-  VDNS engine without DNS or polling, so every packet goes out at once (low ping for games, full speed). Each
-  connection is a normal AJK channel, so secrets, limits and traffic counting work as before. Server: the rpanel
-  **UDP** inbound.
-* Port range only: the link carries `ports=20000-20999` (several ranges with commas) and `pubkey=`. Before connecting,
-  the app pings ports of the range (a random 512 of a big range), keeps the ones that answer and connects to the fastest.
-  It stops ~150 ms after the first answer, so connecting stays fast.
-* Automatic port change: when the port in use stops answering (7 s with no packet, while smux keepalives run every 2 s)
-  or sends keep failing for 1.5 s, the tunnel closes, that port is skipped for 2 minutes, and the next connection probes
-  again and moves to another port. A network change forgets what worked on the old network.
-* Datagrams are masked with ChaCha20 (key from the server public key, random salt per packet), so there is no fixed
-  KCP header to match. Pong answers are never bigger than the ping.
-* Files: `core/UdptLink.kt` (masking, port probe, tunnel, `UdpT`), `FastChaPoly.xor0`, `Profile` (`TYPE_UDP`, `ports`),
-  `AjkClient` / `Transport` (open, reset on network change, no mux / pool: smux already multiplexes), editor (Port range +
-  public key, no single port), list labels, developer docs.
+* New transport **UDP** (`type=udp`, Transport > UDP in the editor): a full IP tunnel over plain UDP, like WireGuard.
+  No KCP, no AJK streams, no userspace TCP stack: the VPN interface's IP packets (TCP, UDP, ICMP) are encrypted one by
+  one (ChaCha20-Poly1305, explicit counter, replay window) and sent as datagrams. A lost packet is not resent by the
+  tunnel; TCP inside does that, games and calls never wait. Server: the rpanel **UDP** inbound (TUN device + NAT).
+* Login: Noise NK handshake (one round trip) carrying the normal AJK login of the client secret, so the panel's
+  clients, limits, expiry and traffic counting apply. The server gives the tunnel IP (/32 on the phone) and MTU 1380.
+* Port range only: the link carries `ports=20000-20999` and `pubkey=`. Before connecting the app pings ports of the
+  range (a random 512 of a big range) and logs in on the fastest one that answers (~75 ms).
+* Port blocked: keepalives every 2 s; when nothing comes back for 6 s the app probes the range again and carries on from
+  another port with the SAME session (keys, tunnel IP), no reconnect. The old port is skipped for 2 minutes.
+* Server restarted: it answers "reset", the app logs in again asking for its old tunnel IP and gets it back.
+* Server list ping for UDP servers = the port probe's round trip.
+* DNS: your DNS setting, else 1.1.1.1 / 8.8.8.8 through the tunnel. WARP and hotspot sharing are not used with UDP
+  servers (they need AJK streams).
+* Datagrams are masked with ChaCha20 (key from the server public key, salt per packet): no fixed header. Pongs are never
+  bigger than the ping.
+* Files: `core/UdpL3.kt` (masking, port probe, `UdpL3Link` session, `UdpL3Plane` engine), `AjkVpnService.runUdp`,
+  `VayCrypto` (Noise with payloads), `AjkChannel.loginHello`, `FastChaPoly.xor0`, `Profile` (`TYPE_UDP`, `ports`),
+  editor (Port range + public key, no single port), list labels, developer docs.
 
 ## 1.4.21 – own logo removed, wallpaper kept
 * versionCode 42, versionName 1.4.21.

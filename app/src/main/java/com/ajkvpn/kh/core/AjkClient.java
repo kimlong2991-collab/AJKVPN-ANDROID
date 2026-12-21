@@ -106,7 +106,6 @@ public final class AjkClient implements Upstream {
         stopKeeper();
         closePool();
         if (profile.isVayDns()) VayDns.reset();
-        if (profile.isUdp()) UdpT.reset();
     }
 
     /**
@@ -118,7 +117,6 @@ public final class AjkClient implements Upstream {
         if (m != null) m.killAll("network changed");    // streams on it fail now: apps reconnect at once
         closePool();
         if (profile.isVayDns()) VayDns.reset();         // the tunnel's UDP/TLS sockets belong to the old network
-        if (profile.isUdp()) UdpT.reset();              // same, and the ports that worked on the old network may not now
         Transport.forgetAll();
         synchronized (pool) { noFillUntil = 0; }
         if (poolOn) { lastUse = System.currentTimeMillis(); refill(); }
@@ -320,7 +318,7 @@ public final class AjkClient implements Upstream {
 
     /** Actual transport name in use (may differ from profile type when WS fell back to XHTTP). */
     public String transportInUse() {
-        if (profile.isUdp()) return UdpT.getLastPort() > 0 ? profile.type + ":" + UdpT.getLastPort() : profile.type;
+        if (profile.isUdp()) return profile.type;
         if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5() || profile.isV2ray()) return profile.type;
         String t = Profile.TYPE_WS.equals(profile.type) && wsRefused ? Profile.TYPE_XHTTP : profile.type;
         return muxActive() ? t + "+mux" : t;
@@ -329,7 +327,7 @@ public final class AjkClient implements Upstream {
     private Stream openStream(boolean udp) throws IOException {
         if (profile.isSocks5() || profile.isV2ray()) throw new IOException("This server type has no AJK stream");
         if (profile.isVayDns()) return new VayStream(VayDns.open(profile));
-        if (profile.isUdp()) return new VayStream(UdpT.open(profile));
+        if (profile.isUdp()) throw new IOException("UDP is a full IP tunnel (the VPN service runs it, see UdpL3Link)");
         if (profile.isDnsLike()) return new DnsStream(profile, udp);
         if (Profile.TYPE_HTTPUPGRADE.equals(profile.type)) return HttpUpgradeStream.open(profile);
         if (Profile.TYPE_GRPC.equals(profile.type)) return GrpcStream.open(profile);
@@ -410,6 +408,7 @@ public final class AjkClient implements Upstream {
     }
 
     private long latencyNow(int timeoutMs, Mux.Session[] held) throws IOException {
+        if (profile.isUdp()) return UdpL3Link.ping(profile);    // IP tunnel: the port probe's round trip, no login
         if (muxable()) {
             try {
                 Mux.Session s = dialMux(profile.isDnsLike());

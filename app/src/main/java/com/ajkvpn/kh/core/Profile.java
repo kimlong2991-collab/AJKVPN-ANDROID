@@ -19,7 +19,7 @@ public final class Profile {
     public static final String TYPE_DNS = "dns";
     public static final String TYPE_DNS2 = "dns2";
     public static final String TYPE_VAYDNS = "vaydns";
-    /** UDP: KCP + Noise + smux over plain UDP to a port range (rpanel UDP inbound); the app finds the port that works. */
+    /** UDP: a full IP tunnel over plain UDP to a port range (rpanel UDP inbound, like WireGuard); the app finds the port that works. */
     public static final String TYPE_UDP = "udp";
     /** SOCKS5 proxy server (own client, no library): address:port = the proxy, secret = "user:password" (empty = no login). */
     public static final String TYPE_SOCKS5 = "socks5";
@@ -130,7 +130,7 @@ public final class Profile {
     /** VayDNS: KCP + Noise + smux over DNS (host = tunnel domain, pubkey = server key, resolver = optional UDP / tls:// / https:// resolver). */
     public boolean isVayDns() { return TYPE_VAYDNS.equals(type); }
 
-    /** UDP: KCP + Noise + smux over plain UDP (address = server, ports = port range, pubkey = server key). */
+    /** UDP: full IP tunnel over plain UDP, no KCP (address = server, ports = port range, pubkey = server key). See UdpL3Link. */
     public boolean isUdp() { return TYPE_UDP.equals(type); }
 
     /** VayDNS record names: txt (default), null, cname, ns, mx, srv, a, aaaa, caa. */

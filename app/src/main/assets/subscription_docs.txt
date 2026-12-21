@@ -158,9 +158,11 @@ dns2          AJKDNS2, no owned domain / NS record. security MUST be none. ADDRE
 vdns          VayDNS (KCP + Noise + smux over DNS). security MUST be none. host = tunnel domain (letters, digits, _ -, with a dot),
               REQUIRED. pubkey = 64 hex, REQUIRED. resolver optional (UDP / tls:// / https://). dns_type txt (default) | null | cname |
               ns | mx | srv | a | aaaa | caa.
-udp           UDP (KCP + Noise + smux over plain UDP, the rpanel "UDP" inbound). security MUST be none. ADDRESS = the server.
-              ports = port range, pubkey = 64 hex, both REQUIRED. The app pings ports of the range, uses the fastest one that
-              answers, and moves to another port by itself when the network blocks the one in use.
+udp           UDP: a full IP tunnel over plain UDP, like WireGuard (the rpanel "UDP" inbound; no KCP, TCP inside resends
+              itself). security MUST be none. ADDRESS = the server. ports = port range, pubkey = 64 hex, both REQUIRED. The app
+              pings ports of the range, uses the fastest one that answers, and when the network blocks it carries on from
+              another port with the same session. The server gives the tunnel IP; DNS = your DNS setting, else 1.1.1.1 / 8.8.8.8.
+              WARP and hotspot sharing are not used with udp servers.
 socks5        Plain SOCKS5 server. security MUST be none. ADDRESS:PORT = the proxy (default port 1080).
               SECRET = user:password (the part before the first ':' is the user; empty secret = no login: ajk://@host:1080?type=socks5).
               No path, host or proxy keys. User and password max 255 bytes each.
