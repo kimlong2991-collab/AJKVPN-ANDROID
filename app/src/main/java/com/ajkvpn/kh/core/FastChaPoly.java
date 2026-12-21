@@ -217,6 +217,23 @@ final class FastChaPoly {
 
     // ---------------------------------------------------------------------------------------------------- AEAD
     /** Returns ciphertext || 16-byte tag. */
+    /**
+     * Plain ChaCha20 (no tag): XORs buf[off..off+len) in place with the key stream starting at block 0. Used to mask
+     * the datagrams of the UDP transport (same as chacha20_xor(key, 0, nonce, ..) on the server, rpanel udpt.rs).
+     */
+    static void xor0(byte[] key, byte[] nonce, byte[] buf, int off, int len) {
+        int[] s = state(key, nonce);
+        byte[] ks = new byte[64];
+        int ctr = 0;
+        int done = 0;
+        while (done < len) {
+            block(s, ctr++, ks, 0);
+            int n = Math.min(64, len - done);
+            for (int i = 0; i < n; i++) buf[off + done + i] ^= ks[i];
+            done += n;
+        }
+    }
+
     static byte[] seal(byte[] key, byte[] nonce, byte[] aad, byte[] pt) {
         int[] s = state(key, nonce);
         byte[] otk = new byte[64];

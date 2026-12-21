@@ -136,6 +136,7 @@ class ServerAdapter(
                         else -> "dns2"
                     }
                     Profile.TYPE_VAYDNS -> "vdns"
+                    Profile.TYPE_UDP -> "udp"
                     else -> "ws"
                 },
                 security = if (p.isTls) "tls" else "none",

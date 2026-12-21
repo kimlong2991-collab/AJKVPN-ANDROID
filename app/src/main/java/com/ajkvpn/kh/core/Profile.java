@@ -19,6 +19,8 @@ public final class Profile {
     public static final String TYPE_DNS = "dns";
     public static final String TYPE_DNS2 = "dns2";
     public static final String TYPE_VAYDNS = "vaydns";
+    /** UDP: KCP + Noise + smux over plain UDP to a port range (rpanel UDP inbound); the app finds the port that works. */
+    public static final String TYPE_UDP = "udp";
     /** SOCKS5 proxy server (own client, no library): address:port = the proxy, secret = "user:password" (empty = no login). */
     public static final String TYPE_SOCKS5 = "socks5";
     /** V2RAY: VLESS over TCP / TLS, secret = user UUID. */
@@ -52,8 +54,10 @@ public final class Profile {
      * ipvps:53, IPv6 as [::1]:53). Empty = use address:port (the previous behaviour).
      */
     public String resolver = "";
-    /** vaydns only: the server's Noise public key (64 hex characters). */
+    /** vaydns / udp: the server's Noise public key (64 hex characters). */
     public String pubkey = "";
+    /** udp only: the server's port range(s), e.g. "20000-20999" or "20000-20999,30000-30100" ([port] = the first one). */
+    public String ports = "";
     /** AJKDNS answer record: txt (default) or dnskey (private algorithm 253). */
     public String dnsType = DNS_TYPE_TXT;
     public String name = "AJK";
@@ -71,7 +75,7 @@ public final class Profile {
     public Profile copy() {
         Profile p = new Profile();
         p.secret = secret; p.address = address; p.port = port; p.type = type; p.security = security;
-        p.path = path; p.host = host; p.sni = sni; p.insecure = insecure; p.name = name; p.hostcdn = hostcdn; p.proxy = proxy; p.payload = payload; p.dnsType = dnsType; p.resolver = resolver; p.pubkey = pubkey; p.lock = lock; p.exp = exp; p.notice = notice; p.bind = bind; p.proto = proto; p.net = net;
+        p.path = path; p.host = host; p.sni = sni; p.insecure = insecure; p.name = name; p.hostcdn = hostcdn; p.proxy = proxy; p.payload = payload; p.dnsType = dnsType; p.resolver = resolver; p.pubkey = pubkey; p.ports = ports; p.lock = lock; p.exp = exp; p.notice = notice; p.bind = bind; p.proto = proto; p.net = net;
         return p;
     }
 
@@ -125,6 +129,9 @@ public final class Profile {
 
     /** VayDNS: KCP + Noise + smux over DNS (host = tunnel domain, pubkey = server key, resolver = optional UDP / tls:// / https:// resolver). */
     public boolean isVayDns() { return TYPE_VAYDNS.equals(type); }
+
+    /** UDP: KCP + Noise + smux over plain UDP (address = server, ports = port range, pubkey = server key). */
+    public boolean isUdp() { return TYPE_UDP.equals(type); }
 
     /** VayDNS record names: txt (default), null, cname, ns, mx, srv, a, aaaa, caa. */
     public static String normVayType(String value) {
@@ -263,6 +270,17 @@ public final class Profile {
                 if (r == null) throw new IllegalArgumentException("Resolver must be host:port, tls://host:853 or https://host/dns-query");
                 resolver = pre + (r[0].indexOf(':') >= 0 ? "[" + r[0] + "]" : r[0]) + ":" + r[1];
             }
+        } else if (isUdp()) {
+            String[] hp = splitHostPort(address, port);
+            if (hp != null) address = hp[0];
+            resolver = "";
+            String pr = ports == null ? "" : ports.trim();
+            if (pr.isEmpty() && port >= 1 && port <= 65535) pr = String.valueOf(port);
+            java.util.List<kotlin.ranges.IntRange> r;
+            try { r = UdpPorts.parse(pr); }
+            catch (NumberFormatException e) { throw new IllegalArgumentException("UDP port range must look like 20000-20999"); }
+            ports = UdpPorts.text(r);
+            port = r.get(0).getFirst();
         } else if (isDnsLike()) {                                      // "8.8.8.8:53" / "ipvps:53" typed into the address field
             String[] hp = splitHostPort(address, port);
             if (hp != null) { address = hp[0]; port = Integer.parseInt(hp[1]); }
@@ -279,8 +297,9 @@ public final class Profile {
         if (address.trim().isEmpty()) throw new IllegalArgumentException("Address is empty");
         if (port < 1 || port > 65535) throw new IllegalArgumentException("Port must be 1-65535");
         if (!TYPE_WS.equals(type) && !TYPE_XHTTP.equals(type) && !TYPE_GRPC.equals(type) && !TYPE_HTTPUPGRADE.equals(type)
-                && !TYPE_DNS.equals(type) && !TYPE_DNS2.equals(type) && !TYPE_VAYDNS.equals(type) && !TYPE_SOCKS5.equals(type) && !TYPE_V2RAY.equals(type))
-            throw new IllegalArgumentException("Type must be ws, xhttp, grpc, httpupgrade, dns, dns2, vdns or socks5");
+                && !TYPE_DNS.equals(type) && !TYPE_DNS2.equals(type) && !TYPE_VAYDNS.equals(type) && !TYPE_SOCKS5.equals(type) && !TYPE_V2RAY.equals(type)
+                && !TYPE_UDP.equals(type))
+            throw new IllegalArgumentException("Type must be ws, xhttp, grpc, httpupgrade, dns, dns2, vdns, udp or socks5");
         if (isV2ray()) {
             V2Conn.uuid(secret);
             if (!"vless".equals(proto) && !"vmess".equals(proto)) throw new IllegalArgumentException("V2RAY protocol must be vless or vmess");
@@ -316,9 +335,15 @@ public final class Profile {
             pubkey = pubkey == null ? "" : pubkey.trim().toLowerCase(java.util.Locale.US);
             if (!pubkey.matches("[0-9a-f]{64}"))
                 throw new IllegalArgumentException("VDNS transport needs the server public key (64 hex characters, pubkey= in the link)");
+        } else if (TYPE_UDP.equals(type)) {
+            if (!SEC_NONE.equals(security)) throw new IllegalArgumentException("UDP transport requires security None");
+            pubkey = pubkey == null ? "" : pubkey.trim().toLowerCase(java.util.Locale.US);
+            if (!pubkey.matches("[0-9a-f]{64}"))
+                throw new IllegalArgumentException("UDP transport needs the server public key (64 hex characters, pubkey= in the link)");
         } else {
             pubkey = "";
         }
+        if (!TYPE_UDP.equals(type)) ports = "";
         if (!path.startsWith("/")) path = "/" + path;
         if (name.trim().isEmpty()) name = "AJK";
         proxy = proxy.trim();
@@ -354,7 +379,8 @@ public final class Profile {
         sb.append(':').append(port).append("?type=").append(type).append("&security=").append(security);
         if (!isSocks5()) sb.append("&path=").append(enc(path, "", true));
         if (isDnsLike() || isVayDns()) sb.append("&dns_type=").append(enc(dnsType, "", true));
-        if (isVayDns() && pubkey.length() > 0) sb.append("&pubkey=").append(enc(pubkey, "", true));
+        if ((isVayDns() || isUdp()) && pubkey.length() > 0) sb.append("&pubkey=").append(enc(pubkey, "", true));
+        if (isUdp() && ports.length() > 0) sb.append("&ports=").append(enc(ports, ",", true));
         if ((isDns() || isVayDns()) && resolver.length() > 0) sb.append("&resolver=").append(enc(resolver, "", true));
         if (host.length() > 0 && !isSocks5()) sb.append("&host=").append(enc(host, "", true));
         if (sni.length() > 0) sb.append("&sni=").append(enc(sni, "", true));
@@ -559,7 +585,8 @@ public final class Profile {
         p.security = sec;
         p.type = map.containsKey("type") ? map.get("type") : TYPE_WS;
         if ("vdns".equalsIgnoreCase(p.type)) p.type = TYPE_VAYDNS;     // "vdns" is the app name of this transport
-        if (portStr.isEmpty()) p.port = (p.isDnsLike() || p.isVayDns()) ? 53 : p.isSocks5() ? 1080 : "tls".equals(sec) ? 443 : 80;
+        p.ports = map.containsKey("ports") ? map.get("ports").trim() : "";
+        if (portStr.isEmpty()) p.port = (p.isDnsLike() || p.isVayDns()) ? 53 : p.isSocks5() ? 1080 : p.isUdp() ? 20000 : "tls".equals(sec) ? 443 : 80;
         else {
             try { p.port = Integer.parseInt(portStr.trim()); }
             catch (NumberFormatException ex) { throw new IllegalArgumentException("Bad port: " + portStr); }

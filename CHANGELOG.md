@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.4.22 – UDP transport
+* versionCode 43, versionName 1.4.22.
+* New transport **UDP** (`type=udp`, Transport > UDP in the editor): KCP + Noise + smux over plain UDP datagrams, the
+  VDNS engine without DNS or polling, so every packet goes out at once (low ping for games, full speed). Each
+  connection is a normal AJK channel, so secrets, limits and traffic counting work as before. Server: the rpanel
+  **UDP** inbound.
+* Port range only: the link carries `ports=20000-20999` (several ranges with commas) and `pubkey=`. Before connecting,
+  the app pings ports of the range (a random 512 of a big range), keeps the ones that answer and connects to the fastest.
+  It stops ~150 ms after the first answer, so connecting stays fast.
+* Automatic port change: when the port in use stops answering (7 s with no packet, while smux keepalives run every 2 s)
+  or sends keep failing for 1.5 s, the tunnel closes, that port is skipped for 2 minutes, and the next connection probes
+  again and moves to another port. A network change forgets what worked on the old network.
+* Datagrams are masked with ChaCha20 (key from the server public key, random salt per packet), so there is no fixed
+  KCP header to match. Pong answers are never bigger than the ping.
+* Files: `core/UdptLink.kt` (masking, port probe, tunnel, `UdpT`), `FastChaPoly.xor0`, `Profile` (`TYPE_UDP`, `ports`),
+  `AjkClient` / `Transport` (open, reset on network change, no mux / pool: smux already multiplexes), editor (Port range +
+  public key, no single port), list labels, developer docs.
+
 ## 1.4.21 – own logo removed, wallpaper kept
 * versionCode 42, versionName 1.4.21.
 * Theme > App logo removed (picture logo, home-screen logo shortcut, INSTALL_SHORTCUT permission). The header keeps the

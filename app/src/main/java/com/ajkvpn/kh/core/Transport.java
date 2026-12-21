@@ -352,6 +352,7 @@ final class Transport {
 
     static Stream open(Profile p) throws IOException {
         if (p.isVayDns()) return new VayStream(VayDns.open(p));
+        if (p.isUdp()) return new VayStream(UdpT.open(p));
         if (p.isDnsLike()) return new DnsStream(p);
         if (Profile.TYPE_WS.equals(p.type)) return WsStream.open(p);
         return new XhttpStream(p);

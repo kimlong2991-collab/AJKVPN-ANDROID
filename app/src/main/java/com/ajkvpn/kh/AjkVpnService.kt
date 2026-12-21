@@ -661,7 +661,7 @@ class AjkVpnService : VpnService() {
     private fun vpsDns(p: Profile): List<String> {
         // ws / xhttp (often behind a CDN, so the address is not the VPS): a virtual DNS address the server maps to its own
         // resolvers. DNS / DNS2 dial the VPS directly, so there its real IP is used (works with older servers too).
-        if (p.type != Profile.TYPE_DNS && p.type != Profile.TYPE_DNS2 && p.type != Profile.TYPE_VAYDNS) return listOf(VDNS)
+        if (p.type != Profile.TYPE_DNS && p.type != Profile.TYPE_DNS2 && p.type != Profile.TYPE_VAYDNS && p.type != Profile.TYPE_UDP) return listOf(VDNS)
         return try {
             val ip = java.net.InetAddress.getAllByName(p.address.trim()).firstOrNull { it is java.net.Inet4Address }
             if (ip != null) listOf(ip.hostAddress ?: "") .filter { it.isNotEmpty() } else emptyList()

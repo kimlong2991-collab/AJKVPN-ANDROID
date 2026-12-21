@@ -116,6 +116,7 @@ class EditServerSheet(
         fun curType(): String = when (b.sgType.selected) {
             2 -> Profile.TYPE_SOCKS5
             3 -> Profile.TYPE_V2RAY
+            4 -> Profile.TYPE_UDP
             else -> netsOf(b.sgType.selected).getOrElse(b.sgNetwork.selected) { netsOf(b.sgType.selected).firstOrNull() ?: Profile.TYPE_WS }
         }
         fun showNetworks(transport: Int, sel: Int) {
@@ -128,6 +129,7 @@ class EditServerSheet(
                 t in dnsNets -> 1
                 t == Profile.TYPE_SOCKS5 -> 2
                 t == Profile.TYPE_V2RAY -> 3
+                t == Profile.TYPE_UDP -> 4
                 else -> 0
             }
             b.sgType.selected = transport
@@ -137,6 +139,7 @@ class EditServerSheet(
         fun isVayUi() = curType() == Profile.TYPE_VAYDNS
         fun isSocksUi() = curType() == Profile.TYPE_SOCKS5
         fun isDns2Ui() = curType() == Profile.TYPE_DNS2
+        fun isUdpUi() = curType() == Profile.TYPE_UDP
         val dnsTypes = listOf(Profile.DNS_TYPE_TXT, Profile.DNS_TYPE_DNSKEY, Profile.DNS_TYPE_NULL)
         fun dnsTypeAt(i: Int) = dnsTypes.getOrElse(i) { Profile.DNS_TYPE_TXT }
         fun dnsTypeIndex(t: String) = dnsTypes.indexOf(t).coerceAtLeast(0)
@@ -144,7 +147,7 @@ class EditServerSheet(
         fun vayTypeAt(i: Int) = vayTypes.getOrElse(i) { "txt" }
         fun vayTypeIndex(t: String) = vayTypes.indexOf(t).coerceAtLeast(0)
 
-        b.sgType.setItems(listOf("AJK", "DNS", "SOCKS5", "V2RAY"), 0)
+        b.sgType.setItems(listOf("AJK", "DNS", "SOCKS5", "V2RAY", "UDP"), 0)
         showNetworks(0, 0)
         // V2RAY only: protocol (vless / vmess) and network (tcp / ws / grpc / httpupgrade / xhttp), with an example link for the chosen pair
         val v2Protos = listOf("vless", "vmess")
@@ -215,11 +218,23 @@ class EditServerSheet(
             b.etHost.hint = if (vay) L10n.t("t.example.com (NS record points at your server)")
                 else if (dns2) L10n.t("local tag, e.g. 4pfmxecr (not a domain, no NS needed)")
                 else if (dns) L10n.t("t.example.com (NS delegated)") else L10n.t("CDN / fronting")
+            // UDP: address, port range and public key only (no single port, path, host, SNI or TLS)
+            val udp = isUdpUi()
+            b.colUdp.visibility = if (udp) View.VISIBLE else View.GONE
+            b.colPort.visibility = if (udp) View.GONE else View.VISIBLE
+            if (udp) {
+                b.tvAddressLabel.text = L10n.t("Server address")
+                b.etAddress.hint = L10n.t("server IP or domain (UDP goes straight to it)")
+                b.tvPathLabel.visibility = View.GONE
+                b.etPath.visibility = View.GONE
+                b.colSecurity.visibility = View.GONE
+                b.rowHostSni.visibility = View.GONE
+            }
             v2Ui()
         }
 
         fun tlsVisibility() {
-            val tls = b.sgSecurity.selected == 1 && !isSocksUi()
+            val tls = b.sgSecurity.selected == 1 && !isSocksUi() && !isUdpUi()
             b.colSni.visibility = if (tls) View.VISIBLE else View.GONE
             b.rowInsecure.visibility = if (tls) View.VISIBLE else View.GONE
         }
@@ -268,6 +283,9 @@ class EditServerSheet(
                 b.sgSecurity.selected = 0
                 val cur = b.etPort.text.toString().trim()
                 if (cur.isEmpty() || cur == "53" || cur == "80" || cur == "443") b.etPort.setText("1080")
+            } else if (isUdpUi()) {
+                b.sgSecurity.selected = 0                       // hidden for UDP: always None
+                if (b.etPorts.text.toString().trim().isEmpty()) b.etPorts.setText("20000-20999")
             } else {
                 val cur = b.etPort.text.toString().trim()
                 if (cur == "53" || cur == "1080") {
@@ -307,7 +325,9 @@ class EditServerSheet(
             b.etHost.setText(p.host)
             b.sgDnsType.selected = if (p.isVayDns) 0 else dnsTypeIndex(p.dnsType)
             b.sgVayType.selected = if (p.isVayDns) vayTypeIndex(p.dnsType) else 0
-            b.etPubkey.setText(p.pubkey)
+            b.etPubkey.setText(if (p.isVayDns) p.pubkey else "")
+            b.etUdpPubkey.setText(if (p.isUdp) p.pubkey else "")
+            b.etPorts.setText(p.ports)
             b.etResolver.setText(p.resolver)
             b.swCustomDns.put(p.resolver.isNotEmpty(), false)
             b.etSni.setText(p.sni)
@@ -324,7 +344,7 @@ class EditServerSheet(
         }
 
         fun read(): Profile {
-            val tls = b.sgSecurity.selected == 1 && !isDnsUi() && !isVayUi() && !isSocksUi()
+            val tls = b.sgSecurity.selected == 1 && !isDnsUi() && !isVayUi() && !isSocksUi() && !isUdpUi()
             val p = Profile()
             p.name = b.etName.text.toString().trim().ifEmpty { "AJK" }
             p.address = b.etAddress.text.toString().trim()
@@ -339,7 +359,12 @@ class EditServerSheet(
             p.path = if (isSocksUi()) "/ajk" else b.etPath.text.toString().trim().ifEmpty { "/ajk" }
             p.host = if (isSocksUi()) "" else b.etHost.text.toString().trim()
             p.dnsType = if (isVayUi()) vayTypeAt(b.sgVayType.selected) else dnsTypeAt(b.sgDnsType.selected)
-            p.pubkey = if (isVayUi()) b.etPubkey.text.toString().trim() else ""
+            p.pubkey = if (isVayUi()) b.etPubkey.text.toString().trim() else if (isUdpUi()) b.etUdpPubkey.text.toString().trim() else ""
+            p.ports = if (isUdpUi()) b.etPorts.text.toString().trim() else ""
+            if (isUdpUi()) {
+                p.path = "/ajk"
+                p.host = ""
+            }
             val customDns = (isDnsUi() || isVayUi()) && !isDns2Ui() && b.swCustomDns.checked
             p.resolver = if (customDns) b.etResolver.text.toString().trim() else ""
             if (customDns && p.resolver.isEmpty())
@@ -372,6 +397,8 @@ class EditServerSheet(
             if ((isDnsUi() || isVayUi()) && i == 1) {
                 b.sgSecurity.selected = 0
                 Toast.makeText(activity, L10n.t("DNS transport requires security None"), Toast.LENGTH_SHORT).show()
+            } else if (isUdpUi() && i == 1) {
+                b.sgSecurity.selected = 0
             } else if (!isDnsUi() && !isVayUi()) {
                 val cur = b.etPort.text.toString().trim()
                 if (i == 1 && cur == "80") b.etPort.setText("443")

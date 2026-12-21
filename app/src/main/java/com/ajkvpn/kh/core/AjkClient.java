@@ -89,7 +89,7 @@ public final class AjkClient implements Upstream {
     }
 
     private boolean muxable() {
-        return !(profile.isVayDns() || profile.isSocks5() || profile.isV2ray());
+        return !(profile.isVayDns() || profile.isUdp() || profile.isSocks5() || profile.isV2ray());
     }
 
     private Mux.Session dialMux(boolean slow) throws IOException {
@@ -106,6 +106,7 @@ public final class AjkClient implements Upstream {
         stopKeeper();
         closePool();
         if (profile.isVayDns()) VayDns.reset();
+        if (profile.isUdp()) UdpT.reset();
     }
 
     /**
@@ -117,6 +118,7 @@ public final class AjkClient implements Upstream {
         if (m != null) m.killAll("network changed");    // streams on it fail now: apps reconnect at once
         closePool();
         if (profile.isVayDns()) VayDns.reset();         // the tunnel's UDP/TLS sockets belong to the old network
+        if (profile.isUdp()) UdpT.reset();              // same, and the ports that worked on the old network may not now
         Transport.forgetAll();
         synchronized (pool) { noFillUntil = 0; }
         if (poolOn) { lastUse = System.currentTimeMillis(); refill(); }
@@ -168,7 +170,7 @@ public final class AjkClient implements Upstream {
 
     private boolean poolable() {
         if (muxActive()) return false;                 // mux keeps its own warm tunnels
-        if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5() || profile.isV2ray()) return false;
+        if (profile.isDnsLike() || profile.isVayDns() || profile.isUdp() || profile.isSocks5() || profile.isV2ray()) return false;
         if (Profile.TYPE_GRPC.equals(profile.type) || Profile.TYPE_HTTPUPGRADE.equals(profile.type)) return false;
         // XHTTP is pooled too: without it every new flow paid two extra TCP+TLS handshakes plus the GET/POST round
         // trips before its first byte moved, which is what made XHTTP feel slow. Set POOL_XHTTP = false to go back.
@@ -318,6 +320,7 @@ public final class AjkClient implements Upstream {
 
     /** Actual transport name in use (may differ from profile type when WS fell back to XHTTP). */
     public String transportInUse() {
+        if (profile.isUdp()) return UdpT.getLastPort() > 0 ? profile.type + ":" + UdpT.getLastPort() : profile.type;
         if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5() || profile.isV2ray()) return profile.type;
         String t = Profile.TYPE_WS.equals(profile.type) && wsRefused ? Profile.TYPE_XHTTP : profile.type;
         return muxActive() ? t + "+mux" : t;
@@ -326,6 +329,7 @@ public final class AjkClient implements Upstream {
     private Stream openStream(boolean udp) throws IOException {
         if (profile.isSocks5() || profile.isV2ray()) throw new IOException("This server type has no AJK stream");
         if (profile.isVayDns()) return new VayStream(VayDns.open(profile));
+        if (profile.isUdp()) return new VayStream(UdpT.open(profile));
         if (profile.isDnsLike()) return new DnsStream(profile, udp);
         if (Profile.TYPE_HTTPUPGRADE.equals(profile.type)) return HttpUpgradeStream.open(profile);
         if (Profile.TYPE_GRPC.equals(profile.type)) return GrpcStream.open(profile);
@@ -425,7 +429,7 @@ public final class AjkClient implements Upstream {
             }
         }
         long full = probe("1.1.1.1", 443, timeoutMs);
-        if (!(profile.isDns() || profile.isDns2() || profile.isVayDns())) {
+        if (!(profile.isDns() || profile.isDns2() || profile.isVayDns() || profile.isUdp())) {
             try {
                 long best = Long.MAX_VALUE;
                 for (int i = 0; i < 3; i++) best = Math.min(best, tcpPing());
@@ -443,7 +447,7 @@ public final class AjkClient implements Upstream {
      * this app's traffic and the full end-to-end probe does not get through it. UDP based types (DNS / DNS2 / VAYDNS) have no TCP port: they throw.
      */
     public long tcpPing() throws IOException {
-        if (profile.isDns() || profile.isDns2() || profile.isVayDns())
+        if (profile.isDns() || profile.isDns2() || profile.isVayDns() || profile.isUdp())
             throw new IOException("no TCP port to test");
         long t0 = System.nanoTime();
         java.net.Socket s = profile.isSocks5() ? Transport.tcpToHost(profile.proxyHost(), profile.proxyPort())
