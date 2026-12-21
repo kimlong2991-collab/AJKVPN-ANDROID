@@ -19,6 +19,10 @@
 * Server list ping for UDP servers = the port probe's round trip.
 * DNS: your DNS setting, else 1.1.1.1 / 8.8.8.8 through the tunnel. WARP and hotspot sharing are not used with UDP
   servers (they need AJK streams).
+* Optional obfuscation prefix (obfs= in the link, Obfs field in the editor): bytes put in front of every UDP packet so
+  a mobile network that blocks or throttles plain UDP lets it through. Tokens [crlf] [cr] [lf], \xHH, or text; max 128
+  bytes; the app and server must match. A packet without the prefix is ignored. Use it only if plain UDP is blocked
+  (symptom: connects but 0 download).
 * Datagrams are masked with ChaCha20 (key from the server public key, salt per packet): no fixed header. Pongs are never
   bigger than the ping.
 * Files: `core/UdpL3.kt` (masking, port probe, `UdpL3Link` session, `UdpL3Plane` engine), `AjkVpnService.runUdp`,

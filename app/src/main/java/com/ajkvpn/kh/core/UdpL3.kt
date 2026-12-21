@@ -51,6 +51,30 @@ internal object UdpMask {
 
     fun key(pub: ByteArray): ByteArray = Blake2s.hash("AJK-UDP obfs v1".toByteArray(Charsets.US_ASCII), pub)
 
+    /** Obfuscation prefix string -> bytes (same rules as rpanel decode_obfs): [crlf]/[cr]/[lf], \xHH, \r\n\t\0, else literal. */
+    fun obfs(spec: String): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        var i = 0
+        while (i < spec.length && out.size() < 128) {
+            if (spec[i] == '[') {
+                val rest = spec.substring(i)
+                val tok = listOf("[crlf]", "[cr]", "[lf]").firstOrNull { rest.length >= it.length && rest.substring(0, it.length).equals(it, true) }
+                if (tok != null) { out.write(when (tok.lowercase()) { "[crlf]" -> byteArrayOf(13, 10); "[cr]" -> byteArrayOf(13); else -> byteArrayOf(10) }); i += tok.length; continue }
+            }
+            if (spec[i] == '\\' && i + 1 < spec.length) {
+                val c = spec[i + 1]
+                if ((c == 'x' || c == 'X') && i + 3 < spec.length) {
+                    val v = spec.substring(i + 2, i + 4).toIntOrNull(16)
+                    if (v != null) { out.write(v); i += 4; continue }
+                }
+                when (c) { 'r' -> { out.write(13); i += 2; continue }; 'n' -> { out.write(10); i += 2; continue }
+                    't' -> { out.write(9); i += 2; continue }; '0' -> { out.write(0); i += 2; continue }; '\\' -> { out.write(92); i += 2; continue } }
+            }
+            out.write(spec[i].code and 0xff); i++
+        }
+        return out.toByteArray()
+    }
+
     private fun nonce(d: ByteArray, off: Int): ByteArray { val n = ByteArray(12); System.arraycopy(d, off, n, 4, U_SALT); return n }
 
     /** salt | masked(head + body[off, off+len)) */
@@ -150,7 +174,7 @@ object UdpPorts {
      * fastest first. Two rounds: ports that did not answer the first ping get a second one.
      */
     @JvmStatic
-    fun probe(ip: InetAddress, ranges: List<IntRange>, key: ByteArray): List<Hit> {
+    fun probe(ip: InetAddress, ranges: List<IntRange>, key: ByteArray, prefix: ByteArray = ByteArray(0)): List<Hit> {
         val server = ip.hostAddress ?: ip.toString()
         val ports = candidates(server, ranges)
         val sock = DatagramSocket()
@@ -172,7 +196,10 @@ object UdpPorts {
                         pkt.length = buf.size
                         sock.receive(pkt)
                     } catch (e: SocketTimeoutException) { continue } catch (e: IOException) { continue }
-                    val b = UdpMask.open(key, buf, pkt.length) ?: continue
+                    val raw = if (prefix.isEmpty()) buf.copyOf(pkt.length)
+                              else if (pkt.length >= prefix.size && buf.copyOfRange(0, prefix.size).contentEquals(prefix)) buf.copyOfRange(prefix.size, pkt.length)
+                              else continue
+                    val b = UdpMask.open(key, raw, raw.size) ?: continue
                     if (b.size < 16 || !b.copyOfRange(0, 8).contentEquals(PONG)) continue
                     var n = 0L
                     for (i in 15 downTo 8) n = (n shl 8) or (b[i].toLong() and 0xff)
@@ -192,7 +219,8 @@ object UdpPorts {
                     var n = 0L
                     for (j in 15 downTo 8) n = (n shl 8) or (body[j].toLong() and 0xff)
                     sent[n] = Pair(p, System.nanoTime())
-                    val d = UdpMask.seal(key, null, body, 0, body.size)
+                    val d0 = UdpMask.seal(key, null, body, 0, body.size)
+                    val d = if (prefix.isEmpty()) d0 else prefix + d0
                     try { sock.send(DatagramPacket(d, d.size, InetSocketAddress(ip, p))) } catch (e: IOException) { }
                     if (++i % 32 == 0) receiveFor(4)                  // paced: a burst of 500 pings is dropped by some routers
                     if (hits.size >= U_PROBE_WANT) break
@@ -261,7 +289,8 @@ class UdpL3Link private constructor(
     private val maskKey: ByteArray,
     private val pub: ByteArray,
     private val secret: String,
-    private val wantMtu: Int
+    private val wantMtu: Int,
+    private val prefix: ByteArray
 ) {
     private val rnd = SecureRandom()
     private val cid = ByteArray(L3_CID).also { rnd.nextBytes(it) }
@@ -319,7 +348,8 @@ class UdpL3Link private constructor(
     }
 
     private fun raw(body: ByteArray) {
-        val d = UdpMask.seal(maskKey, null, body, 0, body.size)
+        val d0 = UdpMask.seal(maskKey, null, body, 0, body.size)
+        val d = if (prefix.isEmpty()) d0 else prefix + d0
         try { sock.send(DatagramPacket(d, d.size)) } catch (e: IOException) { }
     }
 
@@ -413,7 +443,10 @@ class UdpL3Link private constructor(
                 if (s === sock) try { Thread.sleep(20) } catch (x: InterruptedException) { break }
                 continue
             }
-            val b = UdpMask.open(maskKey, buf, pkt.length) ?: continue
+            val raw = if (prefix.isEmpty()) buf.copyOf(pkt.length)
+                      else if (pkt.length >= prefix.size && buf.copyOfRange(0, prefix.size).contentEquals(prefix)) buf.copyOfRange(prefix.size, pkt.length)
+                      else continue
+            val b = UdpMask.open(maskKey, raw, raw.size) ?: continue
             if (b.size < L3_CID + 1) continue
             var same = true
             for (i in 0 until L3_CID) if (b[i] != cid[i]) { same = false; break }
@@ -469,7 +502,7 @@ class UdpL3Link private constructor(
     /** The port in use went quiet: probe the range again and carry on from the best other port (same session). */
     private fun switchPort() {
         UdpPorts.markBad(serverName, port)
-        val hits = UdpPorts.probe(server, ranges, maskKey)
+        val hits = UdpPorts.probe(server, ranges, maskKey, prefix)
         val next = hits.firstOrNull { it.port != port } ?: hits.firstOrNull() ?: return
         useSock(next.port)
         keepalive()
@@ -518,8 +551,9 @@ class UdpL3Link private constructor(
             val mask = UdpMask.key(pub)
             val r = ranges(p)
             val ip = ipOf(p)
-            val link = UdpL3Link(ip, r, mask, pub, p.secret, if (p.mtu > 0) p.mtu else L3_DEFAULT_MTU)
-            val hits = UdpPorts.probe(ip, r, mask)
+            val prefix = UdpMask.obfs(p.obfs)
+            val link = UdpL3Link(ip, r, mask, pub, p.secret, if (p.mtu > 0) p.mtu else L3_DEFAULT_MTU, prefix)
+            val hits = UdpPorts.probe(ip, r, mask, prefix)
             if (hits.isEmpty()) throw IOException("UDP: no port of ${UdpPorts.text(r)} answers (UDP blocked, or the inbound is off)")
             link.useSock(hits[0].port)
             link.startThreads()
@@ -545,7 +579,7 @@ class UdpL3Link private constructor(
         @JvmStatic
         @Throws(IOException::class)
         fun ping(p: Profile): Long {
-            val hits = UdpPorts.probe(ipOf(p), ranges(p), UdpMask.key(keyOf(p)))
+            val hits = UdpPorts.probe(ipOf(p), ranges(p), UdpMask.key(keyOf(p)), UdpMask.obfs(p.obfs))
             if (hits.isEmpty()) throw IOException("UDP: no port answers")
             return maxOf(1L, hits[0].rttMs)
         }

@@ -328,6 +328,7 @@ class EditServerSheet(
             b.etPubkey.setText(if (p.isVayDns) p.pubkey else "")
             b.etUdpPubkey.setText(if (p.isUdp) p.pubkey else "")
             b.etPorts.setText(p.ports)
+            b.etObfs.setText(if (p.isUdp) p.obfs else "")
             b.etResolver.setText(p.resolver)
             b.swCustomDns.put(p.resolver.isNotEmpty(), false)
             b.etSni.setText(p.sni)
@@ -361,6 +362,7 @@ class EditServerSheet(
             p.dnsType = if (isVayUi()) vayTypeAt(b.sgVayType.selected) else dnsTypeAt(b.sgDnsType.selected)
             p.pubkey = if (isVayUi()) b.etPubkey.text.toString().trim() else if (isUdpUi()) b.etUdpPubkey.text.toString().trim() else ""
             p.ports = if (isUdpUi()) b.etPorts.text.toString().trim() else ""
+            p.obfs = if (isUdpUi()) b.etObfs.text.toString().trim() else ""
             if (isUdpUi()) {
                 p.path = "/ajk"
                 p.host = ""

@@ -134,6 +134,9 @@ dns_type   record type (aliases: dnsrecord, record, qtype). Default txt.
 pubkey     vdns and udp, REQUIRED: server Noise public key, 64 hex characters.
 ports      udp only: the server's port range, e.g. 20000-20999 (several: 20000-20999,30000-30100). PORT = the first one.
 mtu        udp only, optional: tunnel MTU 1200-1380. Default 1280 (works on mobile data; 1380 only for Wi-Fi).
+obfs       udp only, optional: bytes put in front of every UDP packet so the mobile network lets it through.
+           Tokens [crlf] [cr] [lf], \xHH for a raw byte, or plain text. Max 128 bytes. The app and the server
+           must have the same value. Empty = none (use it only if plain UDP is blocked).
 proto      v2ray only: vless | vmess
 net        v2ray only: tcp | ws | grpc | httpupgrade | xhttp (splithttp)
 lock       1 = locked profile: host / secret / settings hidden, no edit / copy / share. (&lock=1)
