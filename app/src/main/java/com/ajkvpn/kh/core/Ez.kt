@@ -489,7 +489,7 @@ internal class EzSession private constructor(private val s: Stream, private val 
             } catch (e: IOException) {
                 s.close()
                 val slow = synchronized(done) { done[1] }
-                if (slow) throw IOException("EZ handshake timed out")
+                if (slow) throw IOException(if (s is EzKcpStream && s.unreachable) "UDP port is closed or blocked on the server (firewall / nothing listening)" else "EZ handshake timed out")
                 throw IOException("Server closed the EZ tunnel (wrong tunnel key or secret, client disabled / expired, or wrong path)")
             } finally {
                 synchronized(done) { done[0] = true }

@@ -160,6 +160,9 @@ internal class EzKcpStream private constructor(private val sock: DatagramSocket,
     private val enc = EzFecEnc(conv)
     @Volatile private var closed = false
     @Volatile private var lastRx = System.nanoTime()
+    /** An ICMP "port unreachable" came back: nothing listens on the server's UDP port (or a firewall rejects it). */
+    @Volatile var unreachable = false
+        private set
 
     private fun start() {
         Thread({ rxLoop() }, "ez-kcp-rx").also { it.isDaemon = true }.start()
@@ -174,7 +177,7 @@ internal class EzKcpStream private constructor(private val sock: DatagramSocket,
         try {
             while (!closed) {
                 pk.length = buf.size
-                sock.receive(pk)
+                try { sock.receive(pk) } catch (e: java.net.PortUnreachableException) { unreachable = true; continue }
                 if (EzFecEnc.conv(buf, pk.length) != conv) continue
                 lastRx = System.nanoTime()
                 if (buf[0].toInt() == EzFecEnc.KIND_HELLO) continue
