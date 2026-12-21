@@ -58,6 +58,11 @@ public final class Profile {
     public String pubkey = "";
     /** udp only: the server's port range(s), e.g. "20000-20999" or "20000-20999,30000-30100" ([port] = the first one). */
     public String ports = "";
+    /**
+     * udp only: tunnel MTU, 0 = automatic (1280: fits mobile networks, also IPv6-only carriers with 464XLAT).
+     * Link param mtu= (1200-1380). Wi-Fi only users may use 1380 for a little more speed.
+     */
+    public int mtu = 0;
     /** AJKDNS answer record: txt (default) or dnskey (private algorithm 253). */
     public String dnsType = DNS_TYPE_TXT;
     public String name = "AJK";
@@ -75,7 +80,7 @@ public final class Profile {
     public Profile copy() {
         Profile p = new Profile();
         p.secret = secret; p.address = address; p.port = port; p.type = type; p.security = security;
-        p.path = path; p.host = host; p.sni = sni; p.insecure = insecure; p.name = name; p.hostcdn = hostcdn; p.proxy = proxy; p.payload = payload; p.dnsType = dnsType; p.resolver = resolver; p.pubkey = pubkey; p.ports = ports; p.lock = lock; p.exp = exp; p.notice = notice; p.bind = bind; p.proto = proto; p.net = net;
+        p.path = path; p.host = host; p.sni = sni; p.insecure = insecure; p.name = name; p.hostcdn = hostcdn; p.proxy = proxy; p.payload = payload; p.dnsType = dnsType; p.resolver = resolver; p.pubkey = pubkey; p.ports = ports; p.mtu = mtu; p.lock = lock; p.exp = exp; p.notice = notice; p.bind = bind; p.proto = proto; p.net = net;
         return p;
     }
 
@@ -343,7 +348,8 @@ public final class Profile {
         } else {
             pubkey = "";
         }
-        if (!TYPE_UDP.equals(type)) ports = "";
+        if (!TYPE_UDP.equals(type)) { ports = ""; mtu = 0; }
+        if (mtu != 0 && (mtu < 1200 || mtu > 1380)) throw new IllegalArgumentException("UDP mtu must be 1200-1380 (or leave it out)");
         if (!path.startsWith("/")) path = "/" + path;
         if (name.trim().isEmpty()) name = "AJK";
         proxy = proxy.trim();
@@ -381,6 +387,7 @@ public final class Profile {
         if (isDnsLike() || isVayDns()) sb.append("&dns_type=").append(enc(dnsType, "", true));
         if ((isVayDns() || isUdp()) && pubkey.length() > 0) sb.append("&pubkey=").append(enc(pubkey, "", true));
         if (isUdp() && ports.length() > 0) sb.append("&ports=").append(enc(ports, ",", true));
+        if (isUdp() && mtu > 0) sb.append("&mtu=").append(mtu);
         if ((isDns() || isVayDns()) && resolver.length() > 0) sb.append("&resolver=").append(enc(resolver, "", true));
         if (host.length() > 0 && !isSocks5()) sb.append("&host=").append(enc(host, "", true));
         if (sni.length() > 0) sb.append("&sni=").append(enc(sni, "", true));
@@ -586,6 +593,7 @@ public final class Profile {
         p.type = map.containsKey("type") ? map.get("type") : TYPE_WS;
         if ("vdns".equalsIgnoreCase(p.type)) p.type = TYPE_VAYDNS;     // "vdns" is the app name of this transport
         p.ports = map.containsKey("ports") ? map.get("ports").trim() : "";
+        try { p.mtu = map.containsKey("mtu") ? Integer.parseInt(map.get("mtu").trim()) : 0; } catch (NumberFormatException ex) { p.mtu = 0; }
         if (portStr.isEmpty()) p.port = (p.isDnsLike() || p.isVayDns()) ? 53 : p.isSocks5() ? 1080 : p.isUdp() ? 20000 : "tls".equals(sec) ? 443 : 80;
         else {
             try { p.port = Integer.parseInt(portStr.trim()); }

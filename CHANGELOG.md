@@ -13,6 +13,9 @@
 * Port blocked: keepalives every 2 s; when nothing comes back for 6 s the app probes the range again and carries on from
   another port with the SAME session (keys, tunnel IP), no reconnect. The old port is skipped for 2 minutes.
 * Server restarted: it answers "reset", the app logs in again asking for its old tunnel IP and gets it back.
+* Tunnel MTU 1280 by default (1349 bytes on the wire), sent in the login; the server clamps the TCP MSS per phone to
+  1240. With 1380 (1449 on the wire) Wi-Fi worked but mobile data was "connected, no internet": the carrier dropped
+  the full-size packets. Link option `mtu=` (1200-1380) for tuning; the app never uses more than it asked for.
 * Server list ping for UDP servers = the port probe's round trip.
 * DNS: your DNS setting, else 1.1.1.1 / 8.8.8.8 through the tunnel. WARP and hotspot sharing are not used with UDP
   servers (they need AJK streams).

@@ -217,6 +217,12 @@ private const val L3_KEEP_MS = 2_000L
 private const val L3_DEAD_MS = 6_000L              // no packet at all (keepalives are answered) for this long: change port
 private const val L3_FATAL_MS = 45_000L            // nothing from any port for this long: give up (the service shows it)
 private const val L3_HELLO_MS = 1_200L
+/**
+ * Tunnel MTU asked for by default. 1280 -> 1349 bytes on the wire: fits mobile networks (often 1400-1440, and 20 bytes
+ * less on IPv6-only carriers with 464XLAT). With 1380 (1449 on the wire) Wi-Fi worked but mobile data showed
+ * "connected, no internet": small packets passed, full-size ones were dropped by the carrier.
+ */
+private const val L3_DEFAULT_MTU = 1280
 private val L3_PROLOGUE = "AJK-UDP L3 v1".toByteArray(Charsets.US_ASCII)
 
 /** Sliding replay window (2048 packets) over the server's packet counters. */
@@ -254,7 +260,8 @@ class UdpL3Link private constructor(
     private val ranges: List<IntRange>,
     private val maskKey: ByteArray,
     private val pub: ByteArray,
-    private val secret: String
+    private val secret: String,
+    private val wantMtu: Int
 ) {
     private val rnd = SecureRandom()
     private val cid = ByteArray(L3_CID).also { rnd.nextBytes(it) }
@@ -262,7 +269,7 @@ class UdpL3Link private constructor(
 
     /** Tunnel address given by the server (IPv4, big endian int), MTU and gateway. */
     @Volatile var ip = 0; private set
-    @Volatile var mtu = 1380; private set
+    @Volatile var mtu = L3_DEFAULT_MTU; private set
     @Volatile var gateway = 0; private set
     /** UDP port in use (changes when the network blocks one). */
     @Volatile var port = 0; private set
@@ -349,9 +356,10 @@ class UdpL3Link private constructor(
     private fun startHello(wantIp: Int) {
         synchronized(helloLock) {
             val ini = NoiseInitiator(pub, NoiseInitiator.newPrivateKey(), L3_PROLOGUE)
-            val p1 = ByteArray(44)
+            val p1 = ByteArray(46)
             System.arraycopy(AjkChannel.loginHello(secret), 0, p1, 0, 40)
             for (i in 0 until 4) p1[40 + i] = (wantIp ushr (8 * (3 - i))).toByte()
+            p1[44] = (wantMtu ushr 8).toByte(); p1[45] = wantMtu.toByte()
             val m1 = ini.firstMessage(p1)
             val body = ByteArray(L3_CID + 1 + m1.size)
             System.arraycopy(cid, 0, body, 0, L3_CID)
@@ -381,7 +389,8 @@ class UdpL3Link private constructor(
                 rxKey = r.second
                 txCtr.set(0)
                 win.reset()
-                mtu = ((p[6].toInt() and 255) shl 8) or (p[7].toInt() and 255)
+                // never bigger than asked: a server from before per-phone MTUs answers 1380 (too big for mobile data)
+                mtu = minOf(wantMtu, ((p[6].toInt() and 255) shl 8) or (p[7].toInt() and 255)).coerceAtLeast(576)
                 gateway = ((p[8].toInt() and 255) shl 24) or ((p[9].toInt() and 255) shl 16) or ((p[10].toInt() and 255) shl 8) or (p[11].toInt() and 255)
                 ip = newIp
                 if (oldIp != 0 && oldIp != newIp) fatal("UDP: the server gave a new tunnel address, reconnecting")
@@ -509,7 +518,7 @@ class UdpL3Link private constructor(
             val mask = UdpMask.key(pub)
             val r = ranges(p)
             val ip = ipOf(p)
-            val link = UdpL3Link(ip, r, mask, pub, p.secret)
+            val link = UdpL3Link(ip, r, mask, pub, p.secret, if (p.mtu > 0) p.mtu else L3_DEFAULT_MTU)
             val hits = UdpPorts.probe(ip, r, mask)
             if (hits.isEmpty()) throw IOException("UDP: no port of ${UdpPorts.text(r)} answers (UDP blocked, or the inbound is off)")
             link.useSock(hits[0].port)
