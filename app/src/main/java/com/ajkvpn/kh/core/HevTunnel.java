@@ -35,8 +35,12 @@ public final class HevTunnel {
      * Writes the config to [dir]/hev-socks5-tunnel.yml and starts the engine on the VPN interface [fd].
      * TCP buffer 256 KB per direction (the 64 KB default capped one download); UDP through SOCKS5 UDP ASSOCIATE.
      */
-    /** Interface MTU with hev (its recommended value): 8500-byte packets, ~6x fewer per MB than 1500, so far less CPU per Mbps. */
-    public static final int MTU = 8500;
+    /**
+     * Interface MTU with hev. 1500 like every V2Ray app: 8500 gave fewer packets per MB, but some phones / ROMs drop or never
+     * deliver packets above the normal size on a VPN interface, so the VPN showed "connected", pings worked (small packets)
+     * and downloads stayed at 0.
+     */
+    public static final int MTU = 1500;
 
     public static synchronized void start(File dir, int fd, int mtu, int socksPort, String user, String pass) throws IOException {
         if (!available()) throw new IOException("hev-socks5-tunnel not loaded: " + loadError);

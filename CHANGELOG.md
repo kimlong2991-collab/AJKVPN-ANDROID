@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.22 – connected but 0 speed on some phones
+* versionCode 43, versionName 1.4.22.
+* VPN interface MTU 8500 -> 1500 (hev-socks5-tunnel). Some phones / ROMs never deliver big packets on a VPN interface:
+  ping and DNS (small packets) worked, pages and downloads got nothing. 1500 is what other V2Ray apps use.
+
 ## 1.4.21 – own logo removed, wallpaper kept
 * versionCode 42, versionName 1.4.21.
 * Theme > App logo removed (picture logo, home-screen logo shortcut, INSTALL_SHORTCUT permission). The header keeps the
