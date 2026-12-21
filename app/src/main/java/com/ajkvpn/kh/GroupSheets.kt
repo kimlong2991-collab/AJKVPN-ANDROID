@@ -283,10 +283,10 @@ class PickServersSheet(
                 Profile.TYPE_HTTPUPGRADE -> "httpupgrade"
                 Profile.TYPE_SOCKS5 -> "socks5"
                 Profile.TYPE_V2RAY -> "V2RAY"
+                Profile.TYPE_EZ -> "ez+" + p.net
                 Profile.TYPE_DNS -> if (Profile.DNS_TYPE_DNSKEY.equals(p.dnsType)) "dnskey" else "dns"
                 Profile.TYPE_DNS2 -> if (Profile.DNS_TYPE_DNSKEY.equals(p.dnsType)) "dns2key" else "dns2"
                 Profile.TYPE_VAYDNS -> "vdns"
-                Profile.TYPE_UDP -> "udp"
                 else -> "ws"
             }
             val kind = if (p.lock) L10n.t("Locked") else kindText + " · " + (if (p.isTls) "tls" else "none")

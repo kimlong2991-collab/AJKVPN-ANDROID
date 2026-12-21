@@ -113,10 +113,10 @@ SECRET and NAME are percent-encoded. Keys are case sensitive, unknown keys are i
 Every key is optional (defaults below). IPv6 address: ajk://SECRET@[2001:db8::1]:443?...
 
 key        values / meaning
-type       ws (default) | xhttp | grpc | httpupgrade | dns | dns2 | vdns | udp | socks5 | v2ray
+type       ws (default) | xhttp | grpc | httpupgrade | dns | dns2 | vdns | socks5 | v2ray
            ("vaydns" is the same as "vdns"; v2ray is made by the app from vless:// / vmess://, see V2RAY)
 security   none (default) | tls
-path       URL path, default /ajk (a leading / is added). grpc: the service name. Not used by dns, dns2, vdns, udp, socks5.
+path       URL path, default /ajk (a leading / is added). grpc: the service name. Not used by dns, dns2, vdns, socks5.
 host       Host header / :authority (default = ADDRESS; with tls and no host the sni is used).
            dns: the delegated zone. dns2: the tag. vdns: the tunnel domain (see below).
 sni        TLS server name (security=tls). Default = host, else ADDRESS.
@@ -131,12 +131,8 @@ resolver   dns: UDP resolver host:port (default = ADDRESS:PORT).
 dns_type   record type (aliases: dnsrecord, record, qtype). Default txt.
            dns / dns2: txt (text, 16) | dnskey (key, 48) | null (raw, 10)
            vdns: txt | null | cname | ns | mx | srv | a | aaaa | caa
-pubkey     vdns and udp, REQUIRED: server Noise public key, 64 hex characters.
-ports      udp only: the server's port range, e.g. 20000-20999 (several: 20000-20999,30000-30100). PORT = the first one.
-mtu        udp only, optional: tunnel MTU 1200-1380. Default 1280 (works on mobile data; 1380 only for Wi-Fi).
-obfs       udp only, optional: bytes put in front of every UDP packet so the mobile network lets it through.
-           Tokens [crlf] [cr] [lf], \xHH for a raw byte, or plain text. Max 128 bytes. The app and the server
-           must have the same value. Empty = none (use it only if plain UDP is blocked).
+pubkey     vdns only, REQUIRED: server Noise public key, 64 hex characters.
+key        ez only, REQUIRED: the EZ tunnel key (five groups of five, e.g. gv0p7-kzzsy-06xkr-bft3d-pjdrj).
 proto      v2ray only: vless | vmess
 net        v2ray only: tcp | ws | grpc | httpupgrade | xhttp (splithttp)
 lock       1 = locked profile: host / secret / settings hidden, no edit / copy / share. (&lock=1)
@@ -145,8 +141,7 @@ notice     1 = text-only entry, never connects (expired message). (&notice=1)
 uuid       AJK-XXXX-XXXX-XXXX-XXXX: only that device can import the link (case does not matter). (&uuid=)
 #NAME      server name shown in the app (empty = "AJK").
 
-Default PORT when the link has none: 53 for dns / dns2 / vdns, 1080 for socks5, the first port of ports= for udp,
-443 when security=tls, else 80.
+Default PORT when the link has none: 53 for dns / dns2 / vdns, 1080 for socks5, 443 when security=tls, else 80.
 The SECRET must not be empty (socks5 excepted).
 
 PER TRANSPORT
@@ -162,14 +157,12 @@ dns2          AJKDNS2, no owned domain / NS record. security MUST be none. ADDRE
 vdns          VayDNS (KCP + Noise + smux over DNS). security MUST be none. host = tunnel domain (letters, digits, _ -, with a dot),
               REQUIRED. pubkey = 64 hex, REQUIRED. resolver optional (UDP / tls:// / https://). dns_type txt (default) | null | cname |
               ns | mx | srv | a | aaaa | caa.
-udp           UDP: a full IP tunnel over plain UDP, like WireGuard (the rpanel "UDP" inbound; no KCP, TCP inside resends
-              itself). security MUST be none. ADDRESS = the server. ports = port range, pubkey = 64 hex, both REQUIRED. The app
-              pings ports of the range, uses the fastest one that answers, and when the network blocks it carries on from
-              another port with the same session. The server gives the tunnel IP; DNS = your DNS setting, else 1.1.1.1 / 8.8.8.8.
-              WARP and hotspot sharing are not used with udp servers.
 socks5        Plain SOCKS5 server. security MUST be none. ADDRESS:PORT = the proxy (default port 1080).
               SECRET = user:password (the part before the first ':' is the user; empty secret = no login: ajk://@host:1080?type=socks5).
               No path, host or proxy keys. User and password max 255 bytes each.
+ez            EZ Tunnel (Noise IK, EZTunnel stream protocol) from an rpanel EZ inbound. Link: ez://SECRET@ADDRESS:PORT?type=ws|httpupgrade|grpc|xhttp
+              &security=none|tls&path=%2Fez&key=TUNNELKEY&host=..&sni=..#NAME. type = the carrier (like AJK); key is REQUIRED.
+              One session carries many TCP connections and UDP flows (own flow control). Proxy + payload only with type=ws + security none.
 v2ray         VLESS / VMESS. Do not write it by hand: put a normal vless:// or vmess:// link in the subscription (or import it);
               the app turns it into type=v2ray&proto=vless|vmess&net=tcp|ws|grpc|httpupgrade|xhttp. SECRET = user UUID.
               Supported: security none or tls; vless flow is ignored (plain VLESS); vmess alterId must be 0, no header obfuscation.
@@ -199,7 +192,6 @@ httpupgrade  ajk://SECRET@host.example.com:80?type=httpupgrade&security=none&pat
 dns          ajk://SECRET@8.8.8.8:53?type=dns&security=none&host=t.example.com&dns_type=txt#DNS
 dns2         ajk://SECRET@203.0.113.10:53?type=dns2&security=none&host=4pfmxecr&dns_type=txt#DNS2
 vdns         ajk://SECRET@203.0.113.10:53?type=vdns&security=none&host=t.example.com&pubkey=<64 hex>&resolver=tls%3A%2F%2F1.1.1.1%3A853#VDNS
-udp          ajk://SECRET@203.0.113.10:20000?type=udp&security=none&pubkey=<64 hex>&ports=20000-20999#UDP
 socks5       ajk://user%3Apassword@proxy.example.com:1080?type=socks5&security=none#SOCKS5
 locked, one device, 30 days:  add  &lock=1&uuid=AJK-XXXX-XXXX-XXXX-XXXX&exp=<unix>  (or encrypt it, see ajk://L2.)
 

@@ -1,33 +1,15 @@
 # Changelog
 
-## 1.4.22 – UDP transport (full IP tunnel)
-* versionCode 43, versionName 1.4.22.
-* New transport **UDP** (`type=udp`, Transport > UDP in the editor): a full IP tunnel over plain UDP, like WireGuard.
-  No KCP, no AJK streams, no userspace TCP stack: the VPN interface's IP packets (TCP, UDP, ICMP) are encrypted one by
-  one (ChaCha20-Poly1305, explicit counter, replay window) and sent as datagrams. A lost packet is not resent by the
-  tunnel; TCP inside does that, games and calls never wait. Server: the rpanel **UDP** inbound (TUN device + NAT).
-* Login: Noise NK handshake (one round trip) carrying the normal AJK login of the client secret, so the panel's
-  clients, limits, expiry and traffic counting apply. The server gives the tunnel IP (/32 on the phone) and MTU 1380.
-* Port range only: the link carries `ports=20000-20999` and `pubkey=`. Before connecting the app pings ports of the
-  range (a random 512 of a big range) and logs in on the fastest one that answers (~75 ms).
-* Port blocked: keepalives every 2 s; when nothing comes back for 6 s the app probes the range again and carries on from
-  another port with the SAME session (keys, tunnel IP), no reconnect. The old port is skipped for 2 minutes.
-* Server restarted: it answers "reset", the app logs in again asking for its old tunnel IP and gets it back.
-* Tunnel MTU 1280 by default (1349 bytes on the wire), sent in the login; the server clamps the TCP MSS per phone to
-  1240. With 1380 (1449 on the wire) Wi-Fi worked but mobile data was "connected, no internet": the carrier dropped
-  the full-size packets. Link option `mtu=` (1200-1380) for tuning; the app never uses more than it asked for.
-* Server list ping for UDP servers = the port probe's round trip.
-* DNS: your DNS setting, else 1.1.1.1 / 8.8.8.8 through the tunnel. WARP and hotspot sharing are not used with UDP
-  servers (they need AJK streams).
-* Optional obfuscation prefix (obfs= in the link, Obfs field in the editor): bytes put in front of every UDP packet so
-  a mobile network that blocks or throttles plain UDP lets it through. Tokens [crlf] [cr] [lf], \xHH, or text; max 128
-  bytes; the app and server must match. A packet without the prefix is ignored. Use it only if plain UDP is blocked
-  (symptom: connects but 0 download).
-* Datagrams are masked with ChaCha20 (key from the server public key, salt per packet): no fixed header. Pongs are never
-  bigger than the ping.
-* Files: `core/UdpL3.kt` (masking, port probe, `UdpL3Link` session, `UdpL3Plane` engine), `AjkVpnService.runUdp`,
-  `VayCrypto` (Noise with payloads), `AjkChannel.loginHello`, `FastChaPoly.xor0`, `Profile` (`TYPE_UDP`, `ports`),
-  editor (Port range + public key, no single port), list labels, developer docs.
+## 1.4.23 – EZ Tunnel
+* versionCode 44, versionName 1.4.23.
+* New transport EZ (editor: type EZ, network WS / XHTTP / gRPC / HTTPUPGRADE, EZ tunnel key). It speaks the EZTunnel 0.16 stream
+  protocol (Noise_IK_25519_ChaChaPoly_BLAKE2s, HKDF-SHA256 session keys, key epochs with REKEY, Open / Data / Credit frames) to an
+  rpanel EZ inbound. One session carries many TCP connections and UDP flows with their own credit flow control; sessions are
+  pinged and replaced like AJK-MUX ones. Link: `ez://SECRET@host:port?type=ws&security=tls&path=/ez&key=xxxxx-xxxxx-xxxxx-xxxxx-xxxxx`.
+* Network "KCP / FEC-UDP": the EZ session over KCP on UDP with a 10+1 FEC envelope (any one lost datagram of ten is rebuilt), no TLS
+  (`core/EzKcp.kt`; the layout is the same as rpanel's `ez_fec.rs`).
+* Code: `core/Ez.kt` (EzCrypto, EzSession, EzStream, EzPool), `Profile` type `ez` (+ `ezKey`, `carrier()`), `AjkClient` hooks.
+* The experimental UDP transport of 1.4.22 is removed.
 
 ## 1.4.21 – own logo removed, wallpaper kept
 * versionCode 42, versionName 1.4.21.

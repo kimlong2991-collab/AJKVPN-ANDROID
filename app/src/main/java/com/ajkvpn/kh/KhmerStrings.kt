@@ -266,12 +266,6 @@ object KhmerStrings {
             "Secret",
         "Security" to
             "សុវត្ថិភាព",
-        "Port range" to
-            "ជួរ Port",
-        "server IP or domain (UDP goes straight to it)" to
-            "IP ឬ Domain របស់ Server (UDP ទៅត្រង់ទៅវា)",
-        "The app tries the ports of this range and uses the fastest one that works. If the network blocks it, the app moves to another port by itself." to
-            "App សាក Port ក្នុងជួរនេះ ហើយប្រើ Port ដែលលឿនជាងគេដែលដំណើរការ។ បើបណ្ដាញបិទ Port នោះ App ប្ដូរទៅ Port ផ្សេងដោយខ្លួនឯង។",
         "Server public key" to
             "Public Key របស់ Server",
         "64 hex characters (pubkey= in the link)" to

@@ -63,30 +63,6 @@ public final class AjkChannel {
         }
     }
 
-    /** The 40-byte AJK login (nonce | time | tag) alone: the UDP IP tunnel sends it inside its Noise handshake. */
-    static byte[] loginHello(String secret) throws IOException {
-        try {
-            byte[] key = secret.getBytes(UTF8);
-            byte[] nonce = new byte[16];
-            RND.nextBytes(nonce);
-            long now = System.currentTimeMillis() / 1000L;
-            byte[] ts = new byte[8];
-            for (int i = 0; i < 8; i++) ts[i] = (byte) (now >>> (8 * (7 - i)));
-            byte[] msg = new byte[8 + 16 + 8];
-            System.arraycopy("AJK-auth".getBytes(UTF8), 0, msg, 0, 8);
-            System.arraycopy(nonce, 0, msg, 8, 16);
-            System.arraycopy(ts, 0, msg, 24, 8);
-            byte[] tag = hmac(key, msg);
-            byte[] hello = new byte[40];
-            System.arraycopy(nonce, 0, hello, 0, 16);
-            System.arraycopy(ts, 0, hello, 16, 8);
-            System.arraycopy(tag, 0, hello, 24, 16);
-            return hello;
-        } catch (GeneralSecurityException e) {
-            throw new IOException("crypto init failed: " + e);
-        }
-    }
-
     private static byte[] hmac(byte[] key, byte[] data) throws GeneralSecurityException {
         Mac m = Mac.getInstance("HmacSHA256");
         m.init(new SecretKeySpec(key.length == 0 ? new byte[1] : key, "HmacSHA256"));

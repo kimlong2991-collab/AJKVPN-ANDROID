@@ -36,12 +36,15 @@ public class UdpTunnel {
 
     /** A UDP association inside an AJK-MUX session (XUDP): every DATA frame is one datagram. */
     private Mux.MStream mux;
+    private EzStream ez;
+    static UdpTunnel ez(EzStream m) { UdpTunnel t = new UdpTunnel((AjkChannel) null); t.ez = m; return t; }
     static UdpTunnel mux(Mux.MStream m) { UdpTunnel t = new UdpTunnel((AjkChannel) null); t.mux = m; return t; }
 
     public void send(byte[] d, int off, int len) throws IOException {
         if (len <= 0 || len > AjkChannel.MAX_PAYLOAD) return;
         if (v2 != null) { v2.write(d, off, len); return; }
         if (mux != null) { mux.write(d, off, len); return; }
+        if (ez != null) { ez.write(d, off, len); return; }
         if (direct != null) {
             IOException last = null;
             int ok = 0;
@@ -72,6 +75,7 @@ public class UdpTunnel {
     public byte[] recv() throws IOException {
         if (v2 != null) return v2.read();
         if (mux != null) return mux.read();
+        if (ez != null) return ez.read();
         if (direct != null) {
             byte[] buf = new byte[65535];
             while (!closed) {
@@ -109,6 +113,7 @@ public class UdpTunnel {
         closed = true;
         if (v2 != null) { v2.close(); return; }
         if (mux != null) { mux.close(); return; }
+        if (ez != null) { ez.close(); return; }
         if (ds != null) {
             ds.close();
             if (control != null) try { control.close(); } catch (IOException ignored) { }

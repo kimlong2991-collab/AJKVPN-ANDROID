@@ -125,6 +125,7 @@ class ServerAdapter(
                     Profile.TYPE_HTTPUPGRADE -> "httpupgrade"
                     Profile.TYPE_SOCKS5 -> "socks5"
                     Profile.TYPE_V2RAY -> "V2RAY"
+                    Profile.TYPE_EZ -> "ez+" + p.net
                     Profile.TYPE_DNS -> when {
                         Profile.DNS_TYPE_DNSKEY.equals(p.dnsType) -> "dnskey"
                         Profile.DNS_TYPE_NULL.equals(p.dnsType) -> "dnsnull"
@@ -136,7 +137,6 @@ class ServerAdapter(
                         else -> "dns2"
                     }
                     Profile.TYPE_VAYDNS -> "vdns"
-                    Profile.TYPE_UDP -> "udp"
                     else -> "ws"
                 },
                 security = if (p.isTls) "tls" else "none",

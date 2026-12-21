@@ -180,8 +180,7 @@ internal class NoiseCipher(private val key: ByteArray) {
 }
 
 /** Client side of Noise_NK_25519_ChaChaPoly_BLAKE2s with the dnstt / VayDNS prologue. */
-internal class NoiseInitiator(private val serverPub: ByteArray, private val e: ByteArray = newPrivateKey(),
-                              prologue: ByteArray = PROLOGUE) {
+internal class NoiseInitiator(private val serverPub: ByteArray, private val e: ByteArray = newPrivateKey()) {
     private var ck: ByteArray
     private var h: ByteArray
     private var k: NoiseCipher? = null
@@ -189,7 +188,7 @@ internal class NoiseInitiator(private val serverPub: ByteArray, private val e: B
     init {
         h = Blake2s.hash(PROTOCOL)
         ck = h
-        mixHash(prologue)
+        mixHash(PROLOGUE)
         mixHash(serverPub)
     }
 
@@ -223,28 +222,11 @@ internal class NoiseInitiator(private val serverPub: ByteArray, private val e: B
     }
 
     /** `-> e, es` */
-    fun firstMessage(): ByteArray = firstMessage(ByteArray(0))
-
-    /** `-> e, es` with an encrypted payload (the UDP IP tunnel sends its login in it). */
-    fun firstMessage(payload: ByteArray): ByteArray {
+    fun firstMessage(): ByteArray {
         val ePub = X25519.publicKey(e)
         mixHash(ePub)
         mixKey(X25519.scalarMult(e, serverPub))
-        return ePub + encHash(payload)
-    }
-
-    /**
-     * `<- e, ee` with a payload: returns (send key, receive key, payload) as raw keys; the UDP IP tunnel uses them
-     * with its own per-packet nonces (packets may be lost or reordered, so a running nonce would not work).
-     */
-    fun readSecondWithPayload(msg: ByteArray): Triple<ByteArray, ByteArray, ByteArray> {
-        if (msg.size < 48) throw IOException("noise: short handshake message")
-        val re = msg.copyOf(32)
-        mixHash(re)
-        mixKey(X25519.scalarMult(e, re))
-        val p = decHash(msg.copyOfRange(32, msg.size))
-        val r = hkdf2(ByteArray(0))
-        return Triple(r[0], r[1], p)
+        return ePub + encHash(ByteArray(0))
     }
 
     /** `<- e, ee` : returns (send cipher, receive cipher). */

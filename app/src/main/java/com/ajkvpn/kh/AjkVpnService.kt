@@ -25,8 +25,6 @@ import com.ajkvpn.kh.core.RustPlane
 import com.ajkvpn.kh.core.LocalSocks
 import com.ajkvpn.kh.core.HevTunnel
 import com.ajkvpn.kh.core.ShareProxy
-import com.ajkvpn.kh.core.UdpL3Link
-import com.ajkvpn.kh.core.UdpL3Plane
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
@@ -355,7 +353,6 @@ class AjkVpnService : VpnService() {
     private fun alive(my: Int) = running && session == my
 
     private fun runVpn(my: Int, profile: Profile, dns: List<String>, bypassLan: Boolean, cc: Int, dnsCache: Boolean, tune: Tune) {
-        if (profile.isUdp) { runUdp(my, profile, dns, bypassLan); return }   // full IP tunnel: no AJK client, no stream engine
         val client: AjkClient
         try {
             if (profile.notice) throw java.io.IOException("Subscription expired - renew it, then update the subscription")
@@ -477,65 +474,6 @@ class AjkVpnService : VpnService() {
             // closed
         }
         if (alive(my)) main.post { if (alive(my)) teardown(Status.IDLE, null) }
-    }
-
-    /**
-     * UDP server: a full IP tunnel (like WireGuard). The VPN interface's packets go straight into [UdpL3Link]: no
-     * userspace TCP stack, no hev, no AJK streams. The tunnel address comes from the server's login answer.
-     * (WARP and hotspot sharing need AJK streams and are not used with UDP servers.)
-     */
-    private fun runUdp(my: Int, profile: Profile, dns: List<String>, bypassLan: Boolean) {
-        val link: UdpL3Link
-        try {
-            if (profile.notice) throw java.io.IOException("Subscription expired - renew it, then update the subscription")
-            if (profile.isExpired()) throw java.io.IOException("This server has expired")
-            if (!Store.allowedHere(profile)) throw java.io.IOException("This server is locked to another device")
-            link = UdpL3Link.connect(profile)
-        } catch (e: Exception) {
-            if (alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, hide(profile, friendly(e))) }
-            return
-        }
-        if (!alive(my)) { link.close(); return }
-        // DNS goes through the tunnel and the server's NAT like any packet: public resolvers unless the user set some
-        val dnsUse = if (dns.isNotEmpty()) dns else listOf("1.1.1.1", "8.8.8.8")
-        val tun = try {
-            establishTun(dnsUse, bypassLan, link.mtu, link.ipText(), 32)
-        } catch (e: Exception) {
-            link.close()
-            if (alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, "Could not create VPN interface: ${e.message}") }
-            return
-        }
-        if (tun == null) {
-            link.close()
-            if (alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, "VPN permission was revoked") }
-            return
-        }
-        val plane = UdpL3Plane(link, tun.fileDescriptor)
-        link.onFatal = { msg -> main.post { if (alive(my)) teardown(Status.ERROR, hide(profile, msg)) } }
-        synchronized(lock) {
-            if (!alive(my)) {
-                plane.stop()
-                try { tun.close() } catch (ignored: IOException) { }
-                return
-            }
-            pfd = tun
-            stack = plane
-            this.client = null
-        }
-        registerNetWatch()
-        main.post {
-            if (alive(my)) {
-                VpnState.set(Status.CONNECTED)
-                holdWifi(true)
-                notifLastUp = 0L
-                notifLastDown = 0L
-                notifLastTime = 0L
-                showForeground(buildNotification(L10n.t(getString(R.string.st_connected)) + " · " + serverName))
-                main.postDelayed(ticker, 1000)
-            }
-        }
-        plane.run { alive(my) }
-        if (alive(my) && !link.closed) main.post { if (alive(my)) teardown(Status.IDLE, null) }
     }
 
     /** "Share VPN over hotspot": proxy for the guests of this phone's hotspot. The VPN works without it. */
@@ -730,13 +668,13 @@ class AjkVpnService : VpnService() {
         } catch (e: Exception) { emptyList() }
     }
 
-    private fun establishTun(dns: List<String>, bypassLan: Boolean, mtu: Int = 1500, address: String = "10.233.0.2", prefix: Int = 30): ParcelFileDescriptor? {
+    private fun establishTun(dns: List<String>, bypassLan: Boolean, mtu: Int = 1500, address: String = "10.233.0.2"): ParcelFileDescriptor? {
         for (blockV6 in listOf(true, false)) {
             try {
                 val b = Builder()
                     .setSession(serverName.ifEmpty { getString(R.string.app_title) })
                     .setMtu(mtu)
-                    .addAddress(address, prefix)      // /30 like V2Ray apps (UDP IP tunnel: its own /32)
+                    .addAddress(address, 30)          // /30 like V2Ray apps
                     .setBlocking(true)
                 for (d in dns) b.addDnsServer(d)
                 if (bypassLan && dns.contains(VDNS)) b.addRoute(VDNS, 32)   // 10.x is a LAN range: send the virtual DNS address into the tunnel anyway
