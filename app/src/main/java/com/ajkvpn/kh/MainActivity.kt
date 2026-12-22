@@ -47,6 +47,8 @@ import com.ajkvpn.kh.databinding.ActivityMainBinding
 import com.ajkvpn.kh.ui.Anim
 import com.ajkvpn.kh.ui.GroupChips
 import com.ajkvpn.kh.ui.DrawerItem
+import com.ajkvpn.kh.ui.NightLook
+import com.ajkvpn.kh.ui.Orb
 import com.ajkvpn.kh.ui.Palette
 import com.ajkvpn.kh.ui.ScrollMotion
 import com.ajkvpn.kh.ui.LogoMood
@@ -268,7 +270,10 @@ open class MainActivity : AppCompatActivity() {
         mood = LogoMood(b.logoBox, b.ivLogo, b.logoAngryRing, b.logoAnger)
 
         // holiday scene: stands on the footer
-        b.footer.addOnLayoutChangeListener { _, _, top, _, _, _, _, _, _ -> b.holiday.place(sbTop, top + dpi(3)) }
+        b.footer.addOnLayoutChangeListener { _, _, top, _, _, _, _, _, _ ->
+            b.holiday.place(sbTop, top + dpi(3))
+            placeOrb()
+        }
 
         // drawer geometry: 78% of the screen, max 300dp
         drawerW = minOf((resources.displayMetrics.widthPixels * 0.78f).toInt(), dpi(300))
@@ -434,8 +439,11 @@ open class MainActivity : AppCompatActivity() {
         Ui.skin(b.root, p)
         updateSubInfo()
         window.setBackgroundDrawable(windowBg(p))
-        b.footer.background = Ui.corners(p.card, dp(26), dp(26), 0f, 0f)
-        b.drawer.background = Ui.corners(p.card, 0f, dp(28), dp(28), 0f)
+        val night = NightLook.on(p)
+        footerLook(night)
+        b.footer.background = if (night) null else Ui.corners(p.card, dp(26), dp(26), 0f, 0f)
+        b.drawer.background = if (night) NightLook.sheet(0f, dp(28), dp(28), 0f, dp(1), 255) else Ui.corners(p.card, 0f, dp(28), dp(28), 0f)
+        if (night) b.tvTitle.setTextColor(NightLook.GOLD)            // other themes: the "tx" tag has set it already
         b.toastBox.background = Ui.rrect(p.card2, dp(99))
         WindowCompat.getInsetsController(window, b.root).apply {
             isAppearanceLightStatusBars = !p.dark
@@ -446,11 +454,50 @@ open class MainActivity : AppCompatActivity() {
         adapter.repaintVisible(b.rvServers)
     }
 
+    private var bigPower = false
+
+    /**
+     * AnajakVPN theme: the server's name in the middle and the big round button below it. Every other theme, and screens too
+     * low for it (landscape): name on the left, small button on the right.
+     */
+    private fun footerLook(night: Boolean) {
+        val big = night && resources.configuration.screenHeightDp >= 560
+        if (big == bigPower) return
+        bigPower = big
+        val texts = b.tvCname.parent as LinearLayout
+        b.footer.orientation = if (big) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        b.footer.gravity = if (big) Gravity.CENTER_HORIZONTAL else Gravity.CENTER_VERTICAL
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        texts.layoutParams = if (big) LinearLayout.LayoutParams(match, wrap)
+            else LinearLayout.LayoutParams(0, wrap, 1f).apply { marginEnd = dpi(12) }
+        for (t in listOf(b.tvCname, b.tvCmeta)) t.gravity = if (big) Gravity.CENTER_HORIZONTAL else Gravity.START
+        // room for the pulse ring around the button, as in the layout file
+        val room = dpi(if (big) 156 else 86)
+        val out = -dpi(if (big) 10 else 12)
+        b.powerWrap.layoutParams = LinearLayout.LayoutParams(room, room).apply { setMargins(out, out, out, out) }
+        val size = dpi(if (big) 112 else 62)
+        for (v in listOf<View>(b.pulse, b.btnPower)) {
+            val lp = v.layoutParams
+            lp.width = size
+            lp.height = size
+            v.layoutParams = lp
+        }
+        val pad = dpi(if (big) 32 else 18)
+        b.btnPower.setPadding(pad, pad, pad, pad)
+    }
+
+    /** Tells the backdrop where the button is: its light is drawn there. */
+    private fun placeOrb() {
+        val w = b.powerWrap
+        b.holiday.orb(b.footer.left + w.left + w.width / 2f, b.footer.top + w.top + w.height / 2f, dp(if (bigPower) 56 else 31))
+    }
+
     private fun statusColor(p: Palette): Int = when (VpnState.status) {
         Status.CONNECTED -> Ui.OK
         Status.CONNECTING -> Ui.WARN
         Status.ERROR -> Ui.BAD
-        else -> p.mut
+        else -> if (NightLook.on(p)) NightLook.ORB1[0] else p.mut
     }
 
     private fun paintStatusText(p: Palette) {
@@ -935,6 +982,15 @@ open class MainActivity : AppCompatActivity() {
 
     private fun paintPower(st: Status, p: Palette) {
         val connected = st == Status.CONNECTED
+        if (NightLook.on(p)) {                                       // glossy: red = off, amber = connecting, green = on
+            val i = if (connected) 2 else if (st == Status.CONNECTING) 1 else 0
+            b.btnPower.background = Orb(NightLook.ORB1[i], NightLook.ORB2[i])
+            androidx.core.widget.ImageViewCompat.setImageTintList(b.btnPower, android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE))
+            b.btnPower.alpha = 1f
+            Ui.glow(b.btnPower, Ui.alpha(NightLook.ORB1[i], .4f))
+            b.pulse.background = Ui.oval(NightLook.ORB1[i])
+            return
+        }
         b.btnPower.background = if (connected) Ui.gradOval(Ui.OK2, Ui.OK) else Ui.gradOval(p.a, p.b)
         androidx.core.widget.ImageViewCompat.setImageTintList(b.btnPower, android.content.res.ColorStateList.valueOf(if (connected) android.graphics.Color.WHITE else Themes.onAccent(p)))
         b.btnPower.alpha = if (st == Status.CONNECTING) 0.6f else 1f
@@ -944,6 +1000,7 @@ open class MainActivity : AppCompatActivity() {
 
     private fun animateState(st: Status) {
         paintPower(st, Themes.current)
+        b.holiday.invalidate()               // its light follows the state, also when "Moving effects" is off
         when (st) {
             Status.CONNECTING -> {
                 lastSample = 0L

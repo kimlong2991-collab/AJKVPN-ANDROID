@@ -7,6 +7,8 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.AttributeSet
 import android.view.View
+import com.ajkvpn.kh.Status
+import com.ajkvpn.kh.VpnState
 
 /**
  * The living picture behind the main screen while a holiday theme is selected ([HolidayArt]); an ordinary theme shows
@@ -38,12 +40,22 @@ class HolidayView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
         invalidate()
     }
 
+    /** Centre and radius of the power button (AnajakVPN theme: the light around it). */
+    fun orb(x: Float, y: Float, r: Float) {
+        orb = floatArrayOf(x, y, r)
+        art?.place(x, y, r)
+        invalidate()
+    }
+
+    private var orb = floatArrayOf(0f, 0f, 0f)
+
     override fun skin(p: Palette) {
         val kind = HolidayArt.kindOf(Themes.selectedId)
         if (kind != art?.kind) {
             fadeIn?.cancel()
             art = kind?.let { HolidayArt(it, resources.displayMetrics.density) }
             art?.size(width, height)
+            art?.place(orb[0], orb[1], orb[2])
             visibility = if (kind == null) GONE else VISIBLE
             if (kind != null) {
                 alpha = 0f
@@ -74,6 +86,7 @@ class HolidayView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
         val a = art ?: return
         val now = SystemClock.uptimeMillis() - start
         if (moving) still = now
+        a.mood = when (VpnState.status) { Status.CONNECTED -> 2; Status.CONNECTING -> 1; else -> 0 }
         val ground = if (groundPx > 0f) groundPx else height.toFloat()
         a.draw(c, topPx, ground, still / 1000f, !Wallpaper.has, moving)
         if (moving && visibleNow) postInvalidateOnAnimation()

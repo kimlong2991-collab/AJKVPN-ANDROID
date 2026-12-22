@@ -363,7 +363,7 @@ class SwipeCloseLayout @JvmOverloads constructor(ctx: Context, attrs: AttributeS
 }
 
 /** Drawer row: icon tile + label; pressed state fills the tile with the gradient (web: .dlist button). */
-class DrawerItem(ctx: Context, iconRes: Int, label: String) : LinearLayout(ctx), Skinnable {
+class DrawerItem(ctx: Context, private val iconRes: Int, label: String) : LinearLayout(ctx), Skinnable {
     private val box = FrameLayout(ctx)
     private val icon = ImageView(ctx)
     private val text = TextView(ctx)
@@ -399,10 +399,11 @@ class DrawerItem(ctx: Context, iconRes: Int, label: String) : LinearLayout(ctx),
     private fun paint() {
         val down = isPressed
         background = if (down) Ui.rrect(pal.card2, context.dp(14)) else null
-        box.background = if (down) Ui.grad(pal.a, pal.b, context.dp(11)) else Ui.rrect(pal.card2, context.dp(11))
+        val own = if (NightLook.on(pal)) NightLook.iconColor(iconRes) else 0        // AnajakVPN theme: every entry in its own colour
+        box.background = if (down) Ui.grad(pal.a, pal.b, context.dp(11)) else Ui.rrect(if (own != 0) Ui.alpha(own, .18f) else pal.card2, context.dp(11))
         box.scaleX = if (down) 0.92f else 1f
         box.scaleY = if (down) 0.92f else 1f
-        ImageViewCompat.setImageTintList(icon, ColorStateList.valueOf(if (down) Themes.onAccent(pal) else pal.a))
+        ImageViewCompat.setImageTintList(icon, ColorStateList.valueOf(if (down) Themes.onAccent(pal) else if (own != 0) own else pal.a))
         text.setTextColor(pal.tx)
     }
 }

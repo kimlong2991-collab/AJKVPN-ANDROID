@@ -51,7 +51,7 @@ class ThemedSheet(activity: AppCompatActivity, private val content: View) {
         closeX.setTextColor(p.mut)
         Ui.skin(content, p)
         val r = content.context.dp(26)
-        content.background = Ui.corners(p.card, r, r, 0f, 0f)
+        content.background = if (com.ajkvpn.kh.ui.NightLook.on(p)) com.ajkvpn.kh.ui.NightLook.sheet(r, r, 0f, 0f, content.context.dp(1), 255) else Ui.corners(p.card, r, r, 0f, 0f)
     }
 
     private val closeX = TextView(activity)
@@ -83,6 +83,7 @@ class ThemedSheet(activity: AppCompatActivity, private val content: View) {
         }
         dialog.setCanceledOnTouchOutside(false)       // tapping the dimmed background does not close the sheet
         dialog.window?.setDimAmount(0.6f)
+        if (com.ajkvpn.kh.ui.NightLook.on(Themes.current)) com.ajkvpn.kh.ui.NightLook.blurBehind(dialog.window)
         dialog.show()
         dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         dialog.behavior.skipCollapsed = true
@@ -582,11 +583,11 @@ class ThemeSheet(private val activity: AppCompatActivity) {
         tag = "tx"
     }
 
-    /** Holiday themes 2 per row, then the colour themes 3 per row ("Smart", from the wallpaper, first when there is one). */
+    /** Special and holiday themes 2 per row, then the colour themes 3 per row ("Smart", from the wallpaper, first when there is one). */
     private fun buildGrid() {
         grid.removeAllViews()
         tiles.clear()
-        grid.addView(sectionTitle("Holiday themes"), lp().apply { bottomMargin = ctx.dpi(10) })
+        grid.addView(sectionTitle("Special themes"), lp().apply { bottomMargin = ctx.dpi(10) })
         addTiles(Themes.holidays, 2)
         grid.addView(effectsRow(), lp().apply { bottomMargin = ctx.dpi(16) })
         grid.addView(sectionTitle("Colours"), lp().apply { bottomMargin = ctx.dpi(10) })

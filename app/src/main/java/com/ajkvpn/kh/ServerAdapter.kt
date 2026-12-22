@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.ajkvpn.kh.core.Profile
 import com.ajkvpn.kh.databinding.ItemServerBinding
 import com.ajkvpn.kh.databinding.ItemSubHeaderBinding
+import com.ajkvpn.kh.ui.NightLook
 import com.ajkvpn.kh.ui.Palette
 import com.ajkvpn.kh.ui.Themes
 import com.ajkvpn.kh.ui.Ui
@@ -226,8 +227,9 @@ class ServerAdapter(
         v.tvMeta.setTextColor(p.mut)
         v.tvExp.setTextColor(if (r.expired) Ui.BAD else p.a)
         val rad = ctx.dp(16)
-        v.card.background = LayerDrawable(arrayOf<Drawable>(Ui.rrect(p.card, rad), Ui.grad(Ui.alpha(p.a, .22f), Ui.alpha(p.b, .10f), rad)))
+        v.card.background = LayerDrawable(arrayOf<Drawable>(NightLook.card(p, rad, ctx.dp(1)), Ui.grad(Ui.alpha(p.a, .22f), Ui.alpha(p.b, .10f), rad)))
         v.card.foreground = Ui.ripple(Ui.alpha(p.tx, .08f), rad)
+        NightLook.fonts(v.card)
         v.iconBox.background = Ui.grad(p.a, p.b, ctx.dp(12))
         ImageViewCompat.setImageTintList(v.iconBox.getChildAt(0) as android.widget.ImageView, ColorStateList.valueOf(Themes.onAccent(p)))
         ImageViewCompat.setImageTintList(v.btnUpdate, ColorStateList.valueOf(p.a))
@@ -390,19 +392,19 @@ class ServerAdapter(
         card.background = if (r.selected) {
             LayerDrawable(
                 arrayOf<Drawable>(
-                    Ui.rrect(p.card, rad),
+                    NightLook.card(p, rad, ctx.dp(1)),
                     Ui.grad(Ui.alpha(p.a, .18f), Ui.alpha(p.b, .11f), rad)
                 )
             )
         } else if (r.fromSub && !r.notice) {                          // subscription servers: a faint accent tint, like a container
             LayerDrawable(
                 arrayOf<Drawable>(
-                    Ui.rrect(p.card, rad),
+                    NightLook.card(p, rad, ctx.dp(1)),
                     Ui.grad(Ui.alpha(p.a, .07f), Ui.alpha(p.b, .03f), rad)
                 )
             )
         } else {
-            Ui.rrect(p.card, rad)
+            NightLook.card(p, rad, ctx.dp(1))
         }
         if (r.fromSub && !r.notice) {
             val ic = ContextCompat.getDrawable(ctx, R.drawable.ic_inbox)?.mutate()
@@ -416,6 +418,7 @@ class ServerAdapter(
             v.tvContainer.setTextColor(p.a)
         }
         card.foreground = Ui.ripple(Ui.alpha(p.tx, .08f), rad)
+        NightLook.fonts(card)
         v.bar.background = Ui.bar(p.a, p.b, ctx.dp(4))
 
         v.tvName.setTextColor(p.tx)

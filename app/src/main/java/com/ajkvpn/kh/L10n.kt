@@ -103,8 +103,9 @@ object L10n {
      * If the app carries a Khmer font (assets/fonts/khmer.ttf) it is used; otherwise the phone's Noto Sans Khmer.
      */
     fun style(v: View) {
-        if (!isKm || v !is TextView) return
-        v.letterSpacing = 0f
+        if (v !is TextView) return
+        if (isKm) v.letterSpacing = 0f
+        if (com.ajkvpn.kh.ui.NightLook.font(v) || !isKm) return      // the AnajakVPN theme has its own font
         if (v.typeface == Typeface.MONOSPACE) return
         loadFont()
         val r = regular ?: return

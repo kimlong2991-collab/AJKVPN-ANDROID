@@ -109,7 +109,7 @@ object Ui {
             "ic_tx" -> tint(v, p.tx)
             "ic_mut" -> tint(v, p.mut)
             "ic_a" -> if (v is TextView) v.setTextColor(p.a) else tint(v, p.a)
-            "icon" -> v.background = ripple(p.card, c.dp(12))
+            "icon" -> v.background = if (NightLook.on(p)) ripple(0x33FFFFFF, c.dp(12), NightLook.tile(c.dp(12), c.dp(1))) else ripple(p.card, c.dp(12))
             "input" -> if (v is EditText) skinInput(v, p)
             "btn" -> {
                 (v as? TextView)?.setTextColor(Themes.onAccent(p))
@@ -117,7 +117,7 @@ object Ui {
             }
             "ghost" -> {
                 (v as? TextView)?.setTextColor(p.tx)
-                v.background = ripple(alpha(p.tx, .12f), c.dp(14), rrect(p.card2, c.dp(14)))
+                v.background = ripple(alpha(p.tx, .12f), c.dp(14), if (NightLook.on(p)) NightLook.row(p.card2, c.dp(14), c.dp(1)) else rrect(p.card2, c.dp(14)))
             }
             "logo" -> {
                 (v as? TextView)?.setTextColor(Color.WHITE)
@@ -145,7 +145,7 @@ object Ui {
                     img.clipToOutline = true
                 }
             }
-            "row" -> v.background = rrect(p.card2, c.dp(14))
+            "row" -> v.background = if (NightLook.on(p)) NightLook.row(0xFF10141C.toInt(), c.dp(16), c.dp(1)) else rrect(p.card2, c.dp(14))
             "banner" -> v.background = LayerDrawable(
                 arrayOf<Drawable>(
                     rrect(p.card, c.dp(14)),

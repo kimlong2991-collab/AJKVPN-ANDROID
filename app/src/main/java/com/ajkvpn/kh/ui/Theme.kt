@@ -59,12 +59,15 @@ object Themes {
         p("mint", "Mint", "#eefaf4", "#ffffff", "#def5e9", "#12332a", "#5f8a78", "#10b981", "#06b6d4", false)
     )
 
-    /** Holiday themes: a colour theme plus a living scene behind the main screen ([HolidayArt], [HolidayView]). */
+    /** Special and holiday themes: a colour theme plus a living scene behind the main screen ([HolidayArt], [HolidayView]). */
     val holidays: List<Palette> = listOf(
+        // the look of the AnajakVPN app: also glass cards, its power button and font (NightLook)
+        p(NightLook.ID, "AnajakVPN", "#050507", "#14151b", "#1a202b", "#f2f5fa", "#8c95a8", "#f3b94d", "#ffd54a", true),
         p("christmas", "Christmas", "#0b1f2c", "#14323f", "#1c4353", "#f2f8fa", "#a3bec8", "#f0485d", "#f4694f", true),
         p("newyear", "New Year", "#0c0e26", "#191b40", "#252857", "#f6f3ff", "#a9a6d0", "#ffd36b", "#ff7ab8", true),
         p("chinese", "Chinese New Year", "#3a0a11", "#58131b", "#701c24", "#fff3e0", "#e0ad9d", "#ffc64d", "#ff8f45", true),
-        p("khmer", "Khmer New Year", "#fff0cf", "#ffffff", "#fff1d6", "#43210c", "#855f3f", "#d9541e", "#d63a7a", false)
+        p("khmer", "Khmer New Year", "#fff0cf", "#ffffff", "#fff1d6", "#43210c", "#855f3f", "#d9541e", "#d63a7a", false),
+        p("waterfest", "Water Festival", "#071c33", "#0f2c4a", "#173b5f", "#eff8ff", "#9dbdd8", "#1c9fd2", "#2f6fe8", true)
     )
 
     const val DEFAULT_ID = "light"
@@ -105,6 +108,8 @@ object Themes {
      * shows through them a little.
      */
     val current: Palette get() = see(shown)
+
+    val shownId: String get() = shown.id
 
     const val WALL_OPACITY = 0.80f
 

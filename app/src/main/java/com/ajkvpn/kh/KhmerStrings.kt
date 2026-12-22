@@ -7,8 +7,8 @@ package com.ajkvpn.kh
  */
 object KhmerStrings {
     val map: Map<String, String> = hashMapOf(
-        "Holiday themes" to
-            "រូបរាងបុណ្យ",
+        "Special themes" to
+            "រូបរាងពិសេស",
         "Colours" to
             "ពណ៌",
         "Moving effects" to
@@ -761,6 +761,7 @@ object KhmerStrings {
         "New Year" to "ឆ្នាំថ្មីសកល",
         "Chinese New Year" to "ចូលឆ្នាំចិន",
         "Khmer New Year" to "ចូលឆ្នាំខ្មែរ",
+        "Water Festival" to "បុណ្យអុំទូក",
         "Midnight" to "យប់ជ្រៅ",
         "Ocean" to "សមុទ្រ",
         "Sunset" to "ថ្ងៃលិច",

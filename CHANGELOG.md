@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.26 – AnajakVPN theme, Water Festival theme
+* versionCode 47, versionName 1.4.26.
+* **AnajakVPN** theme: the look of the AnajakVPN app. Black sky with drifting stars (faster while connecting), glass cards,
+  gold title, big glossy power button in the middle (red = off, amber = connecting, green = on) with its light on the
+  background, night sheets with the screen blurred behind them (Android 12+), menu icons in their own colours, and its
+  font Dangrek (Khmer + Latin, `assets/fonts/anajak.ttf`, SIL Open Font License 1.1, licence next to it). The font and the
+  big button are used in this theme only.
+* **Water Festival** (Bon Om Touk) theme: Royal Palace at full moon, racing boats with paddling crews, lotus floats with
+  candles, fireworks, paper lanterns.
+* New file `ui/NightLook.kt`; scenes in `ui/HolidayArt.kt` (kinds `NIGHT`, `WATER`). Theme sheet: "Special themes".
+
 ## 1.4.25 – Settings: Cancel / Save always visible
 * versionCode 46, versionName 1.4.25.
 * `sheet_settings.xml` is built like the theme sheet: the title and the Cancel / Save buttons stay in place, only the
