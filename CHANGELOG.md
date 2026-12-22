@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.27 – AnajakVPN theme: normal bottom bar, header icon spacing
+* versionCode 48, versionName 1.4.27.
+* AnajakVPN theme: the bottom bar is the same as in the other themes (server on the left, small button on the right).
+  The button keeps its glossy red / amber / green look.
+* Header: 8 dp of space between the ms test, QR scan and new folder buttons (all themes).
+
 ## 1.4.26 – AnajakVPN theme, Water Festival theme
 * versionCode 47, versionName 1.4.26.
 * **AnajakVPN** theme: the look of the AnajakVPN app. Black sky with drifting stars (faster while connecting), glass cards,

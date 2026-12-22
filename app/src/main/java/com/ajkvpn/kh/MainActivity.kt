@@ -272,7 +272,6 @@ open class MainActivity : AppCompatActivity() {
         // holiday scene: stands on the footer
         b.footer.addOnLayoutChangeListener { _, _, top, _, _, _, _, _, _ ->
             b.holiday.place(sbTop, top + dpi(3))
-            placeOrb()
         }
 
         // drawer geometry: 78% of the screen, max 300dp
@@ -440,8 +439,7 @@ open class MainActivity : AppCompatActivity() {
         updateSubInfo()
         window.setBackgroundDrawable(windowBg(p))
         val night = NightLook.on(p)
-        footerLook(night)
-        b.footer.background = if (night) null else Ui.corners(p.card, dp(26), dp(26), 0f, 0f)
+        b.footer.background = if (night) NightLook.sheet(dp(26), dp(26), 0f, 0f, dp(1), 255) else Ui.corners(p.card, dp(26), dp(26), 0f, 0f)
         b.drawer.background = if (night) NightLook.sheet(0f, dp(28), dp(28), 0f, dp(1), 255) else Ui.corners(p.card, 0f, dp(28), dp(28), 0f)
         if (night) b.tvTitle.setTextColor(NightLook.GOLD)            // other themes: the "tx" tag has set it already
         b.toastBox.background = Ui.rrect(p.card2, dp(99))
@@ -452,45 +450,6 @@ open class MainActivity : AppCompatActivity() {
         paintPower(VpnState.status, p)
         paintStatusText(p)
         adapter.repaintVisible(b.rvServers)
-    }
-
-    private var bigPower = false
-
-    /**
-     * AnajakVPN theme: the server's name in the middle and the big round button below it. Every other theme, and screens too
-     * low for it (landscape): name on the left, small button on the right.
-     */
-    private fun footerLook(night: Boolean) {
-        val big = night && resources.configuration.screenHeightDp >= 560
-        if (big == bigPower) return
-        bigPower = big
-        val texts = b.tvCname.parent as LinearLayout
-        b.footer.orientation = if (big) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        b.footer.gravity = if (big) Gravity.CENTER_HORIZONTAL else Gravity.CENTER_VERTICAL
-        val match = ViewGroup.LayoutParams.MATCH_PARENT
-        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
-        texts.layoutParams = if (big) LinearLayout.LayoutParams(match, wrap)
-            else LinearLayout.LayoutParams(0, wrap, 1f).apply { marginEnd = dpi(12) }
-        for (t in listOf(b.tvCname, b.tvCmeta)) t.gravity = if (big) Gravity.CENTER_HORIZONTAL else Gravity.START
-        // room for the pulse ring around the button, as in the layout file
-        val room = dpi(if (big) 156 else 86)
-        val out = -dpi(if (big) 10 else 12)
-        b.powerWrap.layoutParams = LinearLayout.LayoutParams(room, room).apply { setMargins(out, out, out, out) }
-        val size = dpi(if (big) 112 else 62)
-        for (v in listOf<View>(b.pulse, b.btnPower)) {
-            val lp = v.layoutParams
-            lp.width = size
-            lp.height = size
-            v.layoutParams = lp
-        }
-        val pad = dpi(if (big) 32 else 18)
-        b.btnPower.setPadding(pad, pad, pad, pad)
-    }
-
-    /** Tells the backdrop where the button is: its light is drawn there. */
-    private fun placeOrb() {
-        val w = b.powerWrap
-        b.holiday.orb(b.footer.left + w.left + w.width / 2f, b.footer.top + w.top + w.height / 2f, dp(if (bigPower) 56 else 31))
     }
 
     private fun statusColor(p: Palette): Int = when (VpnState.status) {

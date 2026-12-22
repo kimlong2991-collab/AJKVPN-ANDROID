@@ -40,22 +40,12 @@ class HolidayView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
         invalidate()
     }
 
-    /** Centre and radius of the power button (AnajakVPN theme: the light around it). */
-    fun orb(x: Float, y: Float, r: Float) {
-        orb = floatArrayOf(x, y, r)
-        art?.place(x, y, r)
-        invalidate()
-    }
-
-    private var orb = floatArrayOf(0f, 0f, 0f)
-
     override fun skin(p: Palette) {
         val kind = HolidayArt.kindOf(Themes.selectedId)
         if (kind != art?.kind) {
             fadeIn?.cancel()
             art = kind?.let { HolidayArt(it, resources.displayMetrics.density) }
             art?.size(width, height)
-            art?.place(orb[0], orb[1], orb[2])
             visibility = if (kind == null) GONE else VISIBLE
             if (kind != null) {
                 alpha = 0f

@@ -12,7 +12,6 @@ import android.graphics.Typeface
 import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
@@ -116,7 +115,7 @@ class HolidayArt(val kind: Kind, private val u: Float) {
      * [t] = seconds, [backdrop] = false over a wallpaper: only the garland and the moving things are drawn then.
      */
     fun draw(cv: Canvas, topPx: Float, groundPx: Float, t: Float, backdrop: Boolean, moving: Boolean) {
-        if (kind == Kind.NIGHT) { night(cv, t, backdrop, moving); return }
+        if (kind == Kind.NIGHT) { night(cv, t, backdrop); return }
         val sc = scene ?: return
         cv.save()
         cv.scale(u, u)
@@ -152,15 +151,21 @@ class HolidayArt(val kind: Kind, private val u: Float) {
     /** Small still picture for the theme picker. */
     fun thumb(cv: Canvas, wPx: Int, hPx: Int) {
         size(wPx, hPx)
-        if (kind == Kind.NIGHT) {                                               // a card and the button say what this theme is
-            place(wPx / 2f, hPx * .64f, hPx * .2f)
+        if (kind == Kind.NIGHT) {                                               // glass cards and the bottom bar with its button
             draw(cv, 0f, 0f, 3f, true, true)
-            GlassCard(-1, 7f * u, u).apply { setBounds((wPx * .1f).toInt(), (hPx * .1f).toInt(), (wPx * .9f).toInt(), (hPx * .32f).toInt()) }.draw(cv)
-            Orb(NightLook.ORB1[0], NightLook.ORB2[0]).apply { setBounds((orbX - orbR).toInt(), (orbY - orbR).toInt(), (orbX + orbR).toInt(), (orbY + orbR).toInt()) }.draw(cv)
-            s.color = -1; s.strokeWidth = orbR * .11f
-            r.set(orbX - orbR * .36f, orbY - orbR * .32f, orbX + orbR * .36f, orbY + orbR * .4f)
-            cv.drawArc(r, -60f, 300f, false, s)
-            cv.drawLine(orbX, orbY - orbR * .42f, orbX, orbY - orbR * .02f, s)
+            fun part(a: Float, b: Float, c: Float, e: Float, d: android.graphics.drawable.Drawable) {
+                d.setBounds((wPx * a).toInt(), (hPx * b).toInt(), (wPx * c).toInt(), (hPx * e).toInt()); d.draw(cv)
+            }
+            for (i in 0..1) part(.08f, .12f + i * .26f, .92f, .33f + i * .26f, GlassCard(-1, 8f * u, u))
+            part(-.02f, .7f, 1.02f, 1.2f, GlassCard(-1, 20f * u, u))
+            val x = wPx * .83f; val y = hPx * .855f; val q = hPx * .105f
+            Orb(NightLook.ORB1[0], NightLook.ORB2[0]).apply { setBounds((x - q).toInt(), (y - q).toInt(), (x + q).toInt(), (y + q).toInt()) }.draw(cv)
+            s.color = -1; s.strokeWidth = q * .14f
+            r.set(x - q * .4f, y - q * .34f, x + q * .4f, y + q * .46f)
+            cv.drawArc(r, -55f, 290f, false, s)
+            cv.drawLine(x, y - q * .5f, x, y - q * .02f, s)
+            f.color = NightLook.GOLD; r.set(wPx * .08f, hPx * .8f, wPx * .42f, hPx * .845f); cv.drawRoundRect(r, 9f, 9f, f)
+            f.color = 0x66FFFFFF; r.set(wPx * .08f, hPx * .885f, wPx * .3f, hPx * .915f); cv.drawRoundRect(r, 9f, 9f, f)
             return
         }
         draw(cv, 0f, hPx.toFloat(), when (kind) { Kind.NEW_YEAR -> 2.1f; Kind.WATER -> 6.4f; else -> 3f }, true, true)
@@ -791,30 +796,15 @@ class HolidayArt(val kind: Kind, private val u: Float) {
         }
     }
 
-    // ------------------------------------------------------------------ AnajakVPN: black sky, stars that drift up, light around the button
-    /** 0 = off, 1 = connecting, 2 = on: colour of the light and speed of the stars. */
+    // ------------------------------------------------------------------ AnajakVPN: black sky, stars that drift up
+    /** 0 = off, 1 = connecting, 2 = on: speed of the stars. */
     var mood = 0
-    private var light = NightLook.ORB1[0]
     private var travel = 0f
     private var lastT = 0f
-    private var orbX = 0f
-    private var orbY = 0f
-    private var orbR = 0f
-    private var halo: RadialGradient? = null
-    private var haloKey = 0
 
-    /** The power button: centre and radius in pixels. */
-    fun place(x: Float, y: Float, rad: Float) {
-        if (x == orbX && y == orbY && rad == orbR) return
-        orbX = x; orbY = y; orbR = rad
-        halo = null
-    }
-
-    private fun night(cv: Canvas, t: Float, backdrop: Boolean, moving: Boolean) {
+    private fun night(cv: Canvas, t: Float, backdrop: Boolean) {
         val dt = (t - lastT).coerceIn(0f, .1f)
         lastT = t
-        val want = NightLook.ORB1[mood.coerceIn(0, 2)]
-        light = if (moving) mix(light, want, min(1f, dt * 4f)) else want
         travel += dt * when (mood) { 1 -> 6f; 2 -> 1.6f; else -> 1f }
         if (backdrop) cv.drawColor(c(0xFF050507))
         cv.save(); cv.scale(u, u)
@@ -824,20 +814,6 @@ class HolidayArt(val kind: Kind, private val u: Float) {
             cv.drawCircle(rnd(i, 1) * w, y, .4f + rnd(i, 4) * 1.4f, f)
         }
         cv.restore()
-        if (orbR <= 0f) return
-        if (halo == null || haloKey != light) {
-            haloKey = light
-            halo = RadialGradient(orbX, orbY, orbR * 1.85f, intArrayOf(fade(light, .5f), fade(light, .5f), fade(light, .16f), fade(light, 0f)), floatArrayOf(0f, .5f, .72f, 1f), Shader.TileMode.CLAMP)
-        }
-        f.shader = halo; f.color = -1
-        cv.drawCircle(orbX, orbY, orbR * 1.85f, f)
-        f.shader = null
-    }
-
-    private fun mix(a: Int, b: Int, k: Float): Int {
-        if (a == b) return b
-        fun ch(sh: Int): Int { val x = (a ushr sh) and 255; val y = (b ushr sh) and 255; val d = (y - x) * k; return x + (if (d > 0f) ceil(d) else floor(d)).toInt() }
-        return (255 shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
     private val PAPER = intArrayOf(c(0xFFFF8A5C), c(0xFF4FD2E8), c(0xFFFFC857), c(0xFFF07CB0))
