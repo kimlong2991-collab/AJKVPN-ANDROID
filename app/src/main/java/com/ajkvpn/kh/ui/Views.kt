@@ -175,7 +175,7 @@ class Segmented @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         chips.forEachIndexed { i, c ->
             val sel = i == selected
             c.background = if (sel) Ui.grad(pal.a, pal.b, r) else Ui.rrect(pal.card2, r)
-            c.setTextColor(if (sel) Color.WHITE else pal.mut)
+            c.setTextColor(if (sel) Themes.onAccent(pal) else pal.mut)
         }
     }
 }
@@ -402,7 +402,7 @@ class DrawerItem(ctx: Context, iconRes: Int, label: String) : LinearLayout(ctx),
         box.background = if (down) Ui.grad(pal.a, pal.b, context.dp(11)) else Ui.rrect(pal.card2, context.dp(11))
         box.scaleX = if (down) 0.92f else 1f
         box.scaleY = if (down) 0.92f else 1f
-        ImageViewCompat.setImageTintList(icon, ColorStateList.valueOf(if (down) Color.WHITE else pal.a))
+        ImageViewCompat.setImageTintList(icon, ColorStateList.valueOf(if (down) Themes.onAccent(pal) else pal.a))
         text.setTextColor(pal.tx)
     }
 }
@@ -458,6 +458,8 @@ class ThemeTile(ctx: Context, val pal: Palette) : LinearLayout(ctx), Skinnable {
     }
 
     private inner class Preview(ctx: Context) : View(ctx) {
+        private val art = HolidayArt.kindOf(pal.id)?.let { HolidayArt(it, ctx.resources.displayMetrics.density * 0.42f) }
+        private val clip = Path()
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -484,7 +486,7 @@ class ThemeTile(ctx: Context, val pal: Palette) : LinearLayout(ctx), Skinnable {
 
         override fun onMeasure(w: Int, h: Int) {
             val width = MeasureSpec.getSize(w)
-            setMeasuredDimension(width, (width * 1.02f).toInt())
+            setMeasuredDimension(width, (width * if (art != null) 0.72f else 1.02f).toInt())        // holiday tiles are 2 per row
         }
 
         override fun onDraw(c: Canvas) {
@@ -495,8 +497,17 @@ class ThemeTile(ctx: Context, val pal: Palette) : LinearLayout(ctx), Skinnable {
             fill.shader = null
             fill.color = pal.bg
             c.drawRoundRect(rect, ctx.dp(16), ctx.dp(16), fill)
+            if (art != null) {                                  // holiday theme: its scene instead of the colour bars
+                clip.reset()
+                clip.addRoundRect(rect, ctx.dp(16), ctx.dp(16), Path.Direction.CW)
+                c.save()
+                c.clipPath(clip)
+                art.thumb(c, width, height)
+                c.restore()
+            }
             rect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f)
             c.drawRoundRect(rect, ctx.dp(16), ctx.dp(16), line)
+            if (art != null) { drawCheck(c, w); return }
 
             val pad = ctx.dp(9)
             rect.set(pad, pad, w - pad, h - pad)
@@ -518,6 +529,11 @@ class ThemeTile(ctx: Context, val pal: Palette) : LinearLayout(ctx), Skinnable {
             rect.set(x0, y, x0 + cw * 0.6f, y + ctx.dp(6))
             c.drawRoundRect(rect, ctx.dp(3), ctx.dp(3), fill)
 
+            drawCheck(c, w)
+        }
+
+        private fun drawCheck(c: Canvas, w: Float) {
+            val ctx = context
             if (ck > 0.01f) {
                 val r = ctx.dp(10.5f)
                 val cx = w - ctx.dp(6) - r

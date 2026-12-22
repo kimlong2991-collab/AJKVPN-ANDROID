@@ -77,7 +77,7 @@ fun confirmDialog(
     cancel.setTextColor(p.tx)
     cancel.background = Ui.ripple(Ui.alpha(p.tx, .12f), ctx.dp(14), Ui.rrect(p.card2, ctx.dp(14)))
     val ok = button(L10n.t(confirmLabel))
-    ok.setTextColor(Color.WHITE)
+    ok.setTextColor(if (danger) Color.WHITE else Themes.onAccent(p))
     val okBg = if (danger) Ui.grad(Ui.BAD, 0xFFFF3D5E.toInt(), ctx.dp(14)) else Ui.grad(p.a, p.b, ctx.dp(14))
     ok.background = Ui.ripple(Ui.alpha(Color.WHITE, .25f), ctx.dp(14), okBg)
 

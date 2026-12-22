@@ -151,9 +151,9 @@ class GroupChips @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             background = if (on) Ui.grad(p.a, p.b, r) else Ui.rrect(p.card, r)
             elevation = if (on) context.dp(3) else 0f
             if (on) Ui.glow(this, Ui.alpha(p.a, .45f))
-            label.setTextColor(if (on) Color.WHITE else p.tx)
-            count.setTextColor(if (on) Ui.alpha(Color.WHITE, .8f) else p.mut)
-            ImageViewCompat.setImageTintList(icon, ColorStateList.valueOf(if (on) Color.WHITE else p.a))
+            label.setTextColor(if (on) Themes.onAccent(p) else p.tx)
+            count.setTextColor(if (on) Ui.alpha(Themes.onAccent(p), .8f) else p.mut)
+            ImageViewCompat.setImageTintList(icon, ColorStateList.valueOf(if (on) Themes.onAccent(p) else p.a))
         }
 
         override fun setPressed(pressed: Boolean) {
@@ -303,7 +303,7 @@ class PickRow(
         }
         background = Ui.ripple(Ui.alpha(pal.tx, .08f), r, base)
         box.background = if (checked) Ui.grad(pal.a, pal.b, ctx.dp(11)) else Ui.rrect(pal.card, ctx.dp(11))
-        ImageViewCompat.setImageTintList(icon, ColorStateList.valueOf(if (checked) Color.WHITE else pal.a))
+        ImageViewCompat.setImageTintList(icon, ColorStateList.valueOf(if (checked) Themes.onAccent(pal) else pal.a))
         title.setTextColor(pal.tx)
         subtitle.setTextColor(pal.mut)
     }

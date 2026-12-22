@@ -7,6 +7,14 @@ package com.ajkvpn.kh
  */
 object KhmerStrings {
     val map: Map<String, String> = hashMapOf(
+        "Holiday themes" to
+            "រូបរាងបុណ្យ",
+        "Colours" to
+            "ពណ៌",
+        "Moving effects" to
+            "ចលនា",
+        "Snow, fireworks, lanterns and flowers. Turn off to save battery." to
+            "ព្រិល កាំជ្រួច គោម និងផ្កា។ បិទដើម្បីសន្សំថ្ម។",
         "Wallpaper" to
             "ផ្ទាំងរូបភាព",
         "Your own picture behind the app. The Smart theme takes its colours from it." to
@@ -735,6 +743,10 @@ object KhmerStrings {
     /** Theme picker names. */
     val themes: Map<String, String> = mapOf(
         "Smart" to "ឆ្លាតវៃ (តាមរូប)",
+        "Christmas" to "បុណ្យណូអែល",
+        "New Year" to "ឆ្នាំថ្មីសកល",
+        "Chinese New Year" to "ចូលឆ្នាំចិន",
+        "Khmer New Year" to "ចូលឆ្នាំខ្មែរ",
         "Midnight" to "យប់ជ្រៅ",
         "Ocean" to "សមុទ្រ",
         "Sunset" to "ថ្ងៃលិច",

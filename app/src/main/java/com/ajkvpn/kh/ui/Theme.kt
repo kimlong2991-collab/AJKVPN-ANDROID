@@ -59,6 +59,14 @@ object Themes {
         p("mint", "Mint", "#eefaf4", "#ffffff", "#def5e9", "#12332a", "#5f8a78", "#10b981", "#06b6d4", false)
     )
 
+    /** Holiday themes: a colour theme plus a living scene behind the main screen ([HolidayArt], [HolidayView]). */
+    val holidays: List<Palette> = listOf(
+        p("christmas", "Christmas", "#0b1f2c", "#14323f", "#1c4353", "#f2f8fa", "#a3bec8", "#f0485d", "#f4694f", true),
+        p("newyear", "New Year", "#0c0e26", "#191b40", "#252857", "#f6f3ff", "#a9a6d0", "#ffd36b", "#ff7ab8", true),
+        p("chinese", "Chinese New Year", "#3a0a11", "#58131b", "#701c24", "#fff3e0", "#e0ad9d", "#ffc64d", "#ff8f45", true),
+        p("khmer", "Khmer New Year", "#fff0cf", "#ffffff", "#fff1d6", "#43210c", "#855f3f", "#d9541e", "#d63a7a", false)
+    )
+
     const val DEFAULT_ID = "light"
     const val SMART_ID = "smart"
 
@@ -67,7 +75,27 @@ object Themes {
         private set
 
     /** Every theme the user can pick: Smart first (when there is a wallpaper), then the built-in ones. */
-    val all: List<Palette> get() = listOfNotNull(smart) + base
+    val all: List<Palette> get() = listOfNotNull(smart) + base + holidays
+
+    /** The plain colour themes (Smart first when there is a wallpaper). */
+    val colours: List<Palette> get() = listOfNotNull(smart) + base
+
+    /** Snow, fireworks, lanterns and flowers of the holiday themes move (Theme > Moving effects). */
+    var effects: Boolean = true
+        private set
+
+    fun enableEffects(on: Boolean) {
+        effects = on
+        prefs?.edit()?.putBoolean("holiday_fx", on)?.apply()
+        dispatch()
+    }
+
+    /** Text on a button in the theme's gradient: dark on the bright gold accents of a holiday theme, else white. */
+    fun onAccent(p: Palette): Int =
+        if (holidays.any { it.id == p.id } && ColorUtils.calculateLuminance(ColorUtils.blendARGB(p.a, p.b, 0.5f)) > 0.36) ON_GOLD
+        else Color.WHITE
+
+    private val ON_GOLD: Int = Color.parseColor("#3a1408")
 
     /** The theme's own colours (mid-way between two themes while the 350 ms fade runs). */
     private var shown: Palette = all.first { it.id == DEFAULT_ID }
@@ -102,6 +130,7 @@ object Themes {
         val sp = ctx.applicationContext.getSharedPreferences("ajkvpn_ui", Context.MODE_PRIVATE)
         prefs = sp
         smart = loadSmart(sp)
+        effects = sp.getBoolean("holiday_fx", true)
         val saved = all.firstOrNull { it.id == sp.getString("theme", null) } ?: all.first { it.id == DEFAULT_ID }      // first install: Light
         shown = saved
         selectedId = saved.id

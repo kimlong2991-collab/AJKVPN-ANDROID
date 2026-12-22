@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.23 – holiday themes
+* versionCode 44, versionName 1.4.23.
+* Four new themes, each with its own colours and a living scene behind the main screen: **Christmas** (snow, pines, cabin,
+  coloured lights), **New Year** (city by the river, fireworks, the coming year in gold), **Chinese New Year** (pagodas,
+  lucky clouds, sky lanterns, plum flowers) and **Khmer New Year** (Angkor Wat, lotus pond, sugar palms, falling rumdul
+  and champey flowers, bunting).
+* `ui/HolidayArt.kt` draws everything in code (no image files): scene and garland once into bitmaps, only the moving things
+  every frame. `ui/HolidayView.kt` is the first view of `activity_main.xml`; it stops when the app is not visible and
+  is gone with an ordinary theme.
+* Theme sheet: "Holiday themes" (2 per row, with a picture of the scene), "Moving effects" switch, then "Colours".
+  Effects also stand still when the phone's animations are off. Over an own wallpaper only the garland and the moving
+  things are shown.
+* `Themes.onAccent`: dark text and icons on the bright gold buttons of New Year / Chinese New Year; other themes unchanged.
+
 ## 1.4.22 – connected but 0 speed on some phones
 * versionCode 43, versionName 1.4.22.
 * VPN interface MTU 8500 -> 1500 (hev-socks5-tunnel). Some phones / ROMs never deliver big packets on a VPN interface:

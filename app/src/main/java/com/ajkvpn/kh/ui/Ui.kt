@@ -112,7 +112,7 @@ object Ui {
             "icon" -> v.background = ripple(p.card, c.dp(12))
             "input" -> if (v is EditText) skinInput(v, p)
             "btn" -> {
-                (v as? TextView)?.setTextColor(Color.WHITE)
+                (v as? TextView)?.setTextColor(Themes.onAccent(p))
                 v.background = ripple(alpha(Color.WHITE, .25f), c.dp(14), grad(p.a, p.b, c.dp(14)))
             }
             "ghost" -> {

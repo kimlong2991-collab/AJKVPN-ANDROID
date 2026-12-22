@@ -124,7 +124,7 @@ class SubscriptionSheet(private val activity: AppCompatActivity, private val pre
                     badge.tag = "logo"                                   // themed gradient square
                     val folder = ImageView(ctx)
                     folder.setImageResource(R.drawable.ic_folder)
-                    folder.setColorFilter(android.graphics.Color.WHITE)
+                    folder.setColorFilter(com.ajkvpn.kh.ui.Themes.onAccent(com.ajkvpn.kh.ui.Themes.current))
                     badge.addView(folder, FrameLayout.LayoutParams(ctx.dpi(20), ctx.dpi(20), Gravity.CENTER))
                     row.addView(badge, lp(ctx.dpi(40), ctx.dpi(40)))
 

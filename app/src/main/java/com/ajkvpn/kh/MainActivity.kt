@@ -267,6 +267,9 @@ open class MainActivity : AppCompatActivity() {
         logoFades()
         mood = LogoMood(b.logoBox, b.ivLogo, b.logoAngryRing, b.logoAnger)
 
+        // holiday scene: stands on the footer
+        b.footer.addOnLayoutChangeListener { _, _, top, _, _, _, _, _, _ -> b.holiday.place(sbTop, top + dpi(3)) }
+
         // drawer geometry: 78% of the screen, max 300dp
         drawerW = minOf((resources.displayMetrics.widthPixels * 0.78f).toInt(), dpi(300))
         b.drawer.layoutParams.width = drawerW
@@ -421,6 +424,7 @@ open class MainActivity : AppCompatActivity() {
     private fun applyInsets() {
         b.content.setPadding(0, sbTop, 0, 0)
         b.footer.setPadding(dpi(18), dpi(12), dpi(18), dpi(14) + sbBottom)
+        b.holiday.place(sbTop, b.footer.top + dpi(3))
         b.drawer.setPadding(dpi(12), dpi(22) + sbTop, dpi(12), dpi(16) + sbBottom)
         placeToast()
     }
@@ -932,6 +936,7 @@ open class MainActivity : AppCompatActivity() {
     private fun paintPower(st: Status, p: Palette) {
         val connected = st == Status.CONNECTED
         b.btnPower.background = if (connected) Ui.gradOval(Ui.OK2, Ui.OK) else Ui.gradOval(p.a, p.b)
+        androidx.core.widget.ImageViewCompat.setImageTintList(b.btnPower, android.content.res.ColorStateList.valueOf(if (connected) android.graphics.Color.WHITE else Themes.onAccent(p)))
         b.btnPower.alpha = if (st == Status.CONNECTING) 0.6f else 1f
         Ui.glow(b.btnPower, if (connected) Ui.alpha(Ui.OK, .33f) else Ui.alpha(p.a, .4f))
         b.pulse.background = Ui.oval(if (connected) Ui.OK else p.a)

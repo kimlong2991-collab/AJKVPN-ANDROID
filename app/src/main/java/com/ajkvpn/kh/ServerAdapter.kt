@@ -229,7 +229,7 @@ class ServerAdapter(
         v.card.background = LayerDrawable(arrayOf<Drawable>(Ui.rrect(p.card, rad), Ui.grad(Ui.alpha(p.a, .22f), Ui.alpha(p.b, .10f), rad)))
         v.card.foreground = Ui.ripple(Ui.alpha(p.tx, .08f), rad)
         v.iconBox.background = Ui.grad(p.a, p.b, ctx.dp(12))
-        ImageViewCompat.setImageTintList(v.iconBox.getChildAt(0) as android.widget.ImageView, ColorStateList.valueOf(android.graphics.Color.WHITE))
+        ImageViewCompat.setImageTintList(v.iconBox.getChildAt(0) as android.widget.ImageView, ColorStateList.valueOf(Themes.onAccent(p)))
         ImageViewCompat.setImageTintList(v.btnUpdate, ColorStateList.valueOf(p.a))
         ImageViewCompat.setImageTintList(v.ivChev, ColorStateList.valueOf(p.mut))
     }

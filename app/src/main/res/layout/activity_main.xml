@@ -6,6 +6,13 @@
     android:layout_height="match_parent"
     android:tag="bg">
 
+    <!-- holiday themes: scene behind everything (empty with an ordinary theme) -->
+    <com.ajkvpn.kh.ui.HolidayView
+        android:id="@+id/holiday"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/content"
         android:layout_width="match_parent"

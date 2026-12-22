@@ -550,14 +550,40 @@ class ThemeSheet(private val activity: AppCompatActivity) {
         tag = "tx"
     }
 
-    /** Theme tiles, 3 per row; "Smart" (from the wallpaper) comes first when there is one. */
+    /** Holiday themes 2 per row, then the colour themes 3 per row ("Smart", from the wallpaper, first when there is one). */
     private fun buildGrid() {
         grid.removeAllViews()
         tiles.clear()
-        for (rowItems in Themes.all.chunked(3)) {
+        grid.addView(sectionTitle("Holiday themes"), lp().apply { bottomMargin = ctx.dpi(10) })
+        addTiles(Themes.holidays, 2)
+        grid.addView(effectsRow(), lp().apply { bottomMargin = ctx.dpi(16) })
+        grid.addView(sectionTitle("Colours"), lp().apply { bottomMargin = ctx.dpi(10) })
+        addTiles(Themes.colours, 3)
+    }
+
+    /** "Moving effects": snow, fireworks, lanterns, flowers of the holiday themes. */
+    private fun effectsRow(): View {
+        val row = LinearLayout(ctx)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = android.view.Gravity.CENTER_VERTICAL
+        val texts = LinearLayout(ctx)
+        texts.orientation = LinearLayout.VERTICAL
+        texts.addView(TextView(ctx).apply { text = L10n.t("Moving effects"); textSize = 14f; tag = "tx" })
+        texts.addView(TextView(ctx).apply { text = L10n.t("Snow, fireworks, lanterns and flowers. Turn off to save battery."); textSize = 12f; tag = "mut" })
+        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT).apply { weight = 1f; marginEnd = ctx.dpi(12) })
+        val sw = com.ajkvpn.kh.ui.SwitchView(ctx)
+        sw.contentDescription = L10n.t("Moving effects")
+        sw.put(Themes.effects, false)
+        sw.onChange = { Themes.enableEffects(it) }
+        row.addView(sw)
+        return row
+    }
+
+    private fun addTiles(list: List<com.ajkvpn.kh.ui.Palette>, perRow: Int) {
+        for (rowItems in list.chunked(perRow)) {
             val row = LinearLayout(ctx)
             row.orientation = LinearLayout.HORIZONTAL
-            for (k in 0 until 3) {
+            for (k in 0 until perRow) {
                 val cell = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT)
                 cell.weight = 1f
                 if (k > 0) cell.marginStart = ctx.dpi(10)
