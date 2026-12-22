@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.24 – root mode, VPN survives clearing the app
+* versionCode 45, versionName 1.4.24.
+* All phones: the VPN service is `START_STICKY` and remembers its server (`resume_id`). When the phone kills the app while
+  the VPN is on, Android starts the service again and it reconnects (up to 12 tries). Disconnect, an error or another VPN
+  app clears it, so nothing comes back on its own.
+* Settings > **Root mode** (off by default, asks Magisk / KernelSU / APatch once):
+  * Keeper: a small root loop outside the app (`files/root/keeper.sh`). If the app is killed or force-stopped while the VPN
+    is on, it starts the service again after a few seconds. Ends on Disconnect, when switched off, or on uninstall.
+    The app is also added to the battery-saver exceptions (undone when the switch goes off).
+  * "Share VPN over hotspot" routes the guests (Wi-Fi, USB, Bluetooth) into the VPN interface: no proxy on the other
+    device. Policy routing + own iptables chains `ajk_*`, guest DNS to the VPN's DNS, guest IPv6 refused, Android 12+
+    fast path (BPF) removed, tethering hardware acceleration off while connected. If the VPN drops, guests have no
+    internet instead of leaking. Everything is removed on disconnect.
+  * Root refused: the hotspot proxy on port 10809 is used as before.
+* New files: `core/RootScript.kt` (the scripts), `Root.kt`, `RootHotspot.kt`.
+
 ## 1.4.23 – holiday themes
 * versionCode 44, versionName 1.4.23.
 * Four new themes, each with its own colours and a living scene behind the main screen: **Christmas** (snow, pines, cabin,

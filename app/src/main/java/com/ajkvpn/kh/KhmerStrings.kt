@@ -326,6 +326,20 @@ object KhmerStrings {
             "បើក · បើក Hotspot ដើម្បីឃើញអាសយដ្ឋាន Proxy",
         "On the other device set Wi-Fi proxy: %s port %d" to
             "លើឧបករណ៍ផ្សេង ដាក់ Wi-Fi Proxy: %s Port %d",
+        "On · hotspot devices are using the VPN" to
+            "បើក · ឧបករណ៍ភ្ជាប់ Hotspot កំពុងប្រើ VPN",
+        "On · nothing to set on the other device. Hotspot already on? Turn it off and on once" to
+            "បើក · ឧបករណ៍ផ្សេងមិនបាច់ដាក់ Proxy ទេ។ បើ Hotspot បើករួចហើយ សូមបិទ រួចបើកម្តងទៀត",
+        "Root mode" to
+            "Root",
+        "Off · for rooted phones (Magisk, KernelSU, APatch)" to
+            "បិទ · សម្រាប់ទូរស័ព្ទ Root (Magisk, KernelSU, APatch)",
+        "On · VPN stays on when the app is cleared, hotspot needs no proxy" to
+            "បើក · Clear App ក៏ VPN មិនដាច់ · Hotspot មិនបាច់ដាក់ Proxy",
+        "Asking for root…" to
+            "កំពុងសុំ Root…",
+        "No root · allow AJK VPN in Magisk / KernelSU, then try again" to
+            "គ្មាន Root · សូមអនុញ្ញាត AJK VPN ក្នុង Magisk / KernelSU រួចសាកម្តងទៀត",
         "Local network skips the VPN" to
             "LAN មិនឆ្លងកាត់ VPN",
         "TCP algorithm the server uses towards your phone. BBR = best on lossy / mobile links." to

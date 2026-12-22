@@ -40,9 +40,13 @@ class AjkVpnService : VpnService() {
         /** The running service (null when AJKVPN is not connected): its protect() lets a socket bypass the tunnel. */
         @Volatile var instance: AjkVpnService? = null
 
+        private const val TUN_IP = "10.233.0.2"
+        private val IPV4 = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
         private const val VDNS = "10.233.0.1"      // virtual DNS address answered by the server (ws / xhttp)
         const val ACTION_START = "com.ajkvpn.kh.START"
         const val ACTION_STOP = "com.ajkvpn.kh.STOP"
+        /** Sent by the root keeper after the phone killed the app while the VPN was on. */
+        const val ACTION_RESUME = "com.ajkvpn.kh.RESUME"
         const val EXTRA_ID = "server_id"
         private const val CHANNEL = "vpn_status"
         private const val NOTIF_ID = 1
@@ -64,6 +68,8 @@ class AjkVpnService : VpnService() {
     private var stack: DataPlane? = null
     private var client: AjkClient? = null
     private var share: ShareProxy? = null         // hotspot guests
+    private var rootShare: RootHotspot? = null    // hotspot guests with root: routed, no proxy
+    @Volatile private var retries = 0             // tries left after the app was killed (the network may not be up yet)
     @Volatile private var running = false
     private var serverName = ""
 
@@ -304,9 +310,32 @@ class AjkVpnService : VpnService() {
                 if (!guardsPass()) return START_NOT_STICKY
                 begin(entry)
             }
+            // The app was killed while the VPN was on (cleared from recents, low memory) and Android (no intent) or the
+            // root keeper started the service again: carry on with the same server.
+            null, ACTION_RESUME -> if (!running) return resume(action != null)
             else -> if (!running) { stopSelf() }
         }
-        return START_NOT_STICKY
+        return if (running) START_STICKY else START_NOT_STICKY
+    }
+
+    private fun resume(mustShow: Boolean): Int {
+        val id = Store.resumeId
+        try {
+            // started by the keeper: Android wants the notification even when there is nothing to do
+            if (mustShow || id != null) showForeground(buildNotification(L10n.t(getString(R.string.st_connecting))))
+        } catch (e: Exception) {                         // Android 12+: not allowed from the background right now
+            android.util.Log.w("AjkVpn", "resume: ${e.message}")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val entry = Store.find(id)
+        if (entry == null) {
+            teardown(Status.IDLE, null)
+            return START_NOT_STICKY
+        }
+        if (!guardsPass()) return START_NOT_STICKY
+        begin(entry, 12)
+        return START_STICKY
     }
 
     /** The VPN never starts without the accepted data disclosure, the Android VPN permission and an intact app signature. */
@@ -326,13 +355,17 @@ class AjkVpnService : VpnService() {
         return true
     }
 
-    private fun begin(entry: ServerEntry) {
+    private fun begin(entry: ServerEntry, tries: Int = 0) {
         val my: Int
         synchronized(lock) {
             closeResources()
             my = ++session
             running = true
+            retries = tries
         }
+        Store.resumeId = entry.id
+        if (Store.rootMode) Root.keep(this) else Root.release(this)
+        if (!(Store.rootMode && Store.shareHotspot)) RootHotspot.clean(this)     // left over from before
         serverName = entry.profile.name
         VpnState.serverId = entry.id
         VpnState.warp = Store.warp
@@ -366,6 +399,12 @@ class AjkVpnService : VpnService() {
             // Verify server, secret and path first so we never show "connected" for a dead server.
             client.probe("1.1.1.1", 443, 12000)
         } catch (e: Exception) {
+            if (retries > 0 && alive(my) && e is IOException && !profile.notice && !profile.isExpired() && Store.allowedHere(profile)) {
+                retries--
+                try { Thread.sleep(5000) } catch (x: InterruptedException) { return }
+                if (alive(my)) runVpn(my, profile, dns, bypassLan, cc, dnsCache, tune)
+                return
+            }
             if (alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, hide(profile, friendly(e))) }
             return
         }
@@ -397,7 +436,7 @@ class AjkVpnService : VpnService() {
         // random login) -> the AJK client, for every server type. Any problem: the built-in engines below.
         val hev = startHev(client, tun, tune.quic)
         if (hev != null) {
-            runPlane(my, hev, client, tun)
+            runPlane(my, hev, client, tun, dnsUse)
             return
         }
 
@@ -420,7 +459,7 @@ class AjkVpnService : VpnService() {
             null
         }
         if (rust != null) {
-            runRust(my, rust, client, tun)
+            runRust(my, rust, client, tun, dnsUse)
             return
         }
 
@@ -449,7 +488,7 @@ class AjkVpnService : VpnService() {
         }
         client.enablePool(true)                          // keep ready connections: new flows skip TCP/TLS/WS setup
         registerNetWatch()
-        startShare(my, client)
+        startShare(my, client, dnsUse)
         s.warmDns(dnsUse)                                // DNS tunnel is open before the first lookup
         main.post {
             if (alive(my)) {
@@ -476,9 +515,25 @@ class AjkVpnService : VpnService() {
         if (alive(my)) main.post { if (alive(my)) teardown(Status.IDLE, null) }
     }
 
-    /** "Share VPN over hotspot": proxy for the guests of this phone's hotspot. The VPN works without it. */
-    private fun startShare(my: Int, client: AjkClient) {
+    /**
+     * "Share VPN over hotspot". Root mode: guests are routed into the VPN interface and set nothing. Else (or when root is
+     * refused): a proxy on the hotspot's address. The VPN works without either.
+     */
+    private fun startShare(my: Int, client: AjkClient, dns: List<String>, address: String = TUN_IP, mtu: Int = 1500) {
         if (!Store.shareHotspot) return
+        if (Store.rootMode) {
+            val r = RootHotspot(this, address, mtu, dns.firstOrNull { IPV4.matches(it) } ?: VDNS) { startProxy(my, client) }
+            synchronized(lock) {
+                if (!alive(my)) return
+                rootShare = r
+                r.start()
+            }
+            return
+        }
+        startProxy(my, client)
+    }
+
+    private fun startProxy(my: Int, client: AjkClient) {
         for (i in 0 until 5) {                           // a reconnect: the old session may still hold the port
             try {
                 val p = ShareProxy(client, "0.0.0.0", ShareProxy.PORT) { local, remote -> Hotspot.isGuest(this, local, remote) }
@@ -523,7 +578,7 @@ class AjkVpnService : VpnService() {
         w.attach(FileOutputStream(tun.fileDescriptor))
         client.enablePool(true)                          // hotspot guests use it
         registerNetWatch()
-        startShare(my, client)
+        startShare(my, client, dns.ifEmpty { Warp.DNS }, w.address, Warp.MTU)
         // apps can already use it; "connected" is shown when downloads really run
         main.post { if (alive(my)) { VpnState.stage = 3; VpnState.changed() } }
         Thread({
@@ -581,7 +636,7 @@ class AjkVpnService : VpnService() {
     }
 
     /** hev-socks5-tunnel reads and writes the VPN interface itself; this thread only keeps the session's lifetime. */
-    private fun runPlane(my: Int, p: LocalSocks, client: AjkClient, tun: ParcelFileDescriptor) {
+    private fun runPlane(my: Int, p: LocalSocks, client: AjkClient, tun: ParcelFileDescriptor, dns: List<String>) {
         synchronized(lock) {
             if (!alive(my)) {
                 p.stop()
@@ -595,7 +650,7 @@ class AjkVpnService : VpnService() {
         }
         client.enablePool(true)                          // keep ready connections: new flows skip TCP/TLS/WS setup
         registerNetWatch()
-        startShare(my, client)
+        startShare(my, client, dns, mtu = HevTunnel.MTU)
         main.post {
             if (alive(my)) {
                 VpnState.set(Status.CONNECTED)
@@ -613,7 +668,7 @@ class AjkVpnService : VpnService() {
     }
 
     /** The Rust engine reads and writes the TUN itself; this thread only keeps the session's lifetime. */
-    private fun runRust(my: Int, r: RustPlane, client: AjkClient, tun: ParcelFileDescriptor) {
+    private fun runRust(my: Int, r: RustPlane, client: AjkClient, tun: ParcelFileDescriptor, dns: List<String>) {
         synchronized(lock) {
             if (!alive(my)) {
                 r.stop()
@@ -628,7 +683,7 @@ class AjkVpnService : VpnService() {
         // the Java client only carries flows in "java" mode (V2RAY, gRPC, SOCKS5, DNS ...): no idle warm tunnels otherwise
         if (!r.isNative()) client.enablePool(true)
         registerNetWatch()
-        startShare(my, client)
+        startShare(my, client, dns)
         main.post {
             if (alive(my)) {
                 VpnState.set(Status.CONNECTED)
@@ -668,7 +723,7 @@ class AjkVpnService : VpnService() {
         } catch (e: Exception) { emptyList() }
     }
 
-    private fun establishTun(dns: List<String>, bypassLan: Boolean, mtu: Int = 1500, address: String = "10.233.0.2"): ParcelFileDescriptor? {
+    private fun establishTun(dns: List<String>, bypassLan: Boolean, mtu: Int = 1500, address: String = TUN_IP): ParcelFileDescriptor? {
         for (blockV6 in listOf(true, false)) {
             try {
                 val b = Builder()
@@ -721,6 +776,8 @@ class AjkVpnService : VpnService() {
         val p = pfd
         val c = client
         val sh = share
+        rootShare?.stop()
+        rootShare = null
         share = null
         stack = null
         pfd = null
@@ -763,6 +820,10 @@ class AjkVpnService : VpnService() {
             session++
             closeResources()
         }
+        // off on purpose, by an error or by another VPN app: nothing may bring it back, guests get normal internet again
+        Store.resumeId = null
+        Root.release(this)
+        RootHotspot.clean(this)
         VpnState.set(status, error)
         stopForeground(true)
         if (status == Status.ERROR) {
@@ -789,6 +850,7 @@ class AjkVpnService : VpnService() {
             session++
             closeResources()
         }
+        RootHotspot.clean(this)
         if (VpnState.status != Status.ERROR) VpnState.set(Status.IDLE)
         super.onDestroy()
     }

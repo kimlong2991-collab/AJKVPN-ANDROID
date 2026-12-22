@@ -19,6 +19,10 @@ class App : Application() {
         com.ajkvpn.kh.core.AjkChannel.setDevice(Store.deviceUuid, "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} - Android")
         Integrity.verify(this)
         com.ajkvpn.kh.core.AjkChannel.setAttest(Integrity.currentSha256(this))   // server's SHA256 check (Android only)
+        // killed while hotspot guests were routed into the VPN, and the VPN did not come back: give them normal internet
+        android.os.Handler(Looper.getMainLooper()).postDelayed({
+            if (AjkVpnService.instance == null) RootHotspot.clean(this)
+        }, 15_000)
         val old = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             if (t === Looper.getMainLooper().thread) {

@@ -15,8 +15,10 @@ import java.net.NetworkInterface
 object Hotspot {
     private val notTether = listOf("tun", "rmnet", "ccmni", "pdp", "ppp", "v4-", "dummy", "ipsec", "p2p", "wg", "seth", "clat")
 
-    private fun addresses(ctx: Context): List<InterfaceAddress> {
-        val out = ArrayList<InterfaceAddress>()
+    private fun addresses(ctx: Context): List<InterfaceAddress> = found(ctx).map { it.second }
+
+    private fun found(ctx: Context): List<Pair<String, InterfaceAddress>> {
+        val out = ArrayList<Pair<String, InterfaceAddress>>()
         try {
             val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             @Suppress("DEPRECATION")
@@ -27,7 +29,7 @@ object Hotspot {
                 if (!nif.isUp || nif.isLoopback || nif.name in used || notTether.any { nif.name.startsWith(it) }) continue
                 for (a in nif.interfaceAddresses) {
                     val ip = a?.address
-                    if (ip is Inet4Address && ip.isSiteLocalAddress) out.add(a)
+                    if (ip is Inet4Address && ip.isSiteLocalAddress) out.add(nif.name to a)
                 }
             }
         } catch (ignored: Exception) { }
@@ -36,6 +38,15 @@ object Hotspot {
 
     /** Address for the guest's Wi-Fi proxy setting; null = the hotspot is off. */
     fun address(ctx: Context): String? = addresses(ctx).firstOrNull()?.address?.hostAddress
+
+    /** Interface and subnet of every running hotspot, for root routing. */
+    fun tethers(ctx: Context): List<com.ajkvpn.kh.core.RootScript.Tether> = found(ctx).mapNotNull { (name, a) ->
+        val len = a.networkPrefixLength.toInt()
+        if (len !in 8..30) return@mapNotNull null
+        val ip = a.address.address.fold(0L) { acc, b -> (acc shl 8) or (b.toLong() and 255) }
+        val net = ip and (0xffffffffL shl (32 - len))
+        com.ajkvpn.kh.core.RootScript.Tether(name, "${net shr 24 and 255}.${net shr 16 and 255}.${net shr 8 and 255}.${net and 255}/$len")
+    }.distinct().sortedBy { it.iface }
 
     private var cached: List<InterfaceAddress> = emptyList()
     private var cachedAt = 0L

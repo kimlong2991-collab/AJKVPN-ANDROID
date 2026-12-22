@@ -486,11 +486,39 @@ class SettingsSheet(private val activity: AppCompatActivity, private val onSaved
             val ip = if (b.swShare.checked) Hotspot.address(activity) else null
             b.tvShare.text = when {
                 !b.swShare.checked -> L10n.t("Off · hotspot devices do not use the VPN")
+                b.swRoot.checked && Store.rootMode && Store.shareHotspot && VpnState.status == Status.CONNECTED &&
+                    RootHotspot.state == RootHotspot.State.ACTIVE -> L10n.t("On · hotspot devices are using the VPN")
+                b.swRoot.checked && RootHotspot.state != RootHotspot.State.REFUSED && RootHotspot.state != RootHotspot.State.FAILED ->
+                    L10n.t("On · nothing to set on the other device. Hotspot already on? Turn it off and on once")
                 ip == null -> L10n.t("On · turn on the hotspot to see the proxy address")
                 else -> L10n.f("On the other device set Wi-Fi proxy: %s port %d", ip, com.ajkvpn.kh.core.ShareProxy.PORT)
             }
         }
         b.swShare.put(Store.shareHotspot, false)
+        // Root mode: the switch only stays on when the root manager says yes
+        var rootAsk = 0
+        fun showRoot(text: String) { b.tvRoot.text = L10n.t(text) }
+        val rootOn = "On · VPN stays on when the app is cleared, hotspot needs no proxy"
+        val rootOff = "Off · for rooted phones (Magisk, KernelSU, APatch)"
+        b.swRoot.put(Store.rootMode, false)
+        showRoot(if (Store.rootMode) rootOn else rootOff)
+        b.swRoot.onChange = { on ->
+            val ask = ++rootAsk
+            if (!on) showRoot(rootOff) else {
+                showRoot("Asking for root…")
+                Store.io.execute {
+                    val ok = Root.allowed()
+                    b.root.post {
+                        if (ask == rootAsk) {
+                            if (ok) { showRoot(rootOn); RootHotspot.granted() }
+                            else { b.swRoot.put(false); showRoot("No root · allow AJK VPN in Magisk / KernelSU, then try again") }
+                            showShare()
+                        }
+                    }
+                }
+            }
+            showShare()
+        }
         showWarp()
         showShare()
         b.swShare.onChange = { showShare() }
@@ -522,6 +550,10 @@ class SettingsSheet(private val activity: AppCompatActivity, private val onSaved
             Store.warp = warpSel > 0
             Store.warpUsque = warpSel == 2
             Store.shareHotspot = b.swShare.checked
+            val rootWas = Store.rootMode
+            Store.rootMode = b.swRoot.checked
+            if (rootWas && !Store.rootMode) Root.off(activity)
+            else if (Store.rootMode && Store.resumeId != null && AjkVpnService.instance != null) Root.keep(activity)
             Store.mux = false
             Store.quic = false
             Store.save()

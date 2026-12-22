@@ -119,6 +119,18 @@ object Store {
     var warpUsque: Boolean = false
     /** Proxy for the guests of this phone's hotspot. */
     var shareHotspot: Boolean = false
+    /** Root mode: hotspot guests are routed (no proxy) and the VPN comes back when the phone kills the cleared app. */
+    var rootMode: Boolean = false
+
+    /** The server the VPN is on with; stays when the app is killed, so the service can carry on. Null = switched off. */
+    var resumeId: String?
+        get() = prefs.getString("resume_id", null)
+        set(v) { prefs.edit().putString("resume_id", v).apply() }
+
+    /** Root rules were set and not removed yet. */
+    var rootRules: Boolean
+        get() = prefs.getBoolean("root_rules", false)
+        set(v) { prefs.edit().putBoolean("root_rules", v).apply() }
 
     /** TCP congestion control requested from the server: 0 = server default, 1 = BBR, 2 = CUBIC, 3 = BBR v2, 4 = BBR v3. */
     var congestion: Int = CC_BBR3
@@ -173,6 +185,7 @@ object Store {
         // First install (nothing saved yet): hotspot sharing off, BBR v3 (servers without it use BBR). Updates keep the
         // user's own choice.
         shareHotspot = prefs.getBoolean(KEY_SHARE, false)
+        rootMode = prefs.getBoolean("root_mode", false)
         congestion = prefs.getInt(KEY_CC, CC_BBR3).let { if (it in 0..4) it else CC_BBR3 }
         dnsCache = prefs.getBoolean(KEY_DNSCACHE, true)
         mux = prefs.getBoolean(KEY_MUX, true)
@@ -302,6 +315,7 @@ object Store {
             .putBoolean(KEY_WARP, warp)
             .putBoolean("warp_usque", warpUsque)
             .putBoolean(KEY_SHARE, shareHotspot)
+            .putBoolean("root_mode", rootMode)
             .putInt(KEY_CC, congestion)
             .putBoolean(KEY_DNSCACHE, dnsCache)
             .putBoolean(KEY_MUX, mux)
