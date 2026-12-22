@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.28 – header icons closer together
+* versionCode 49, versionName 1.4.28.
+* 4 dp instead of 8 dp between the ms test, QR scan and new folder buttons.
+
 ## 1.4.27 – AnajakVPN theme: normal bottom bar, header icon spacing
 * versionCode 48, versionName 1.4.27.
 * AnajakVPN theme: the bottom bar is the same as in the other themes (server on the left, small button on the right).
