@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.25 – Settings: Cancel / Save always visible
+* versionCode 46, versionName 1.4.25.
+* `sheet_settings.xml` is built like the theme sheet: the title and the Cancel / Save buttons stay in place, only the
+  list of settings between them scrolls.
+
 ## 1.4.24 – root mode, VPN survives clearing the app
 * versionCode 45, versionName 1.4.24.
 * All phones: the VPN service is `START_STICKY` and remembers its server (`resume_id`). When the phone kills the app while
