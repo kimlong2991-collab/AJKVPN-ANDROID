@@ -13,6 +13,8 @@ public final class AjkClient implements Upstream {
 
     // ---- pre-warmed WebSocket pool: TCP (+TLS) + HTTP upgrade done before the first byte is needed (saves 2-3 RTT)
     private static final long POOL_TTL_MS = 6000;       // the server drops an idle un-authenticated socket after 15 s
+    private static final long POOL_TTL_V2_MS = 3000;    // V2Ray: Xray waits only 4 s for the request (rpanel 10 s)
+    private static final long POOL_ACTIVE_V2_MS = 30000;
     private static final int POOL_TARGET = 2;
     private static final boolean POOL_XHTTP = true;
     private static final long POOL_ACTIVE_MS = 120000;  // keep the pool topped up while a flow was opened in the last 2 minutes
@@ -28,6 +30,17 @@ public final class AjkClient implements Upstream {
         final Stream s; final long at;
         Warm(Stream s, long at) { this.s = s; this.at = at; }
     }
+    /** A V2Ray connection waiting for its request; only {@link #openV2} uses it as a connection. */
+    private static final class V2Stream implements Stream {
+        final V2Conn c;
+        V2Stream(V2Conn c) { this.c = c; }
+        public void readFully(byte[] b, int off, int len) throws IOException { throw new IOException("not started"); }
+        public void write(byte[] b, int off, int len) throws IOException { throw new IOException("not started"); }
+        public void close() { c.close(); }
+    }
+
+    private long ttl() { return profile.isV2ray() ? POOL_TTL_V2_MS : POOL_TTL_MS; }
+
     private final java.util.ArrayDeque<Warm> pool = new java.util.ArrayDeque<Warm>();
     private int filling;
     private long noFillUntil;
@@ -139,10 +152,10 @@ public final class AjkClient implements Upstream {
                 try {
                     if (!poolOn) return;
                     purgeExpired();
-                    if (System.currentTimeMillis() - lastUse < POOL_ACTIVE_MS) refill();
+                    if (System.currentTimeMillis() - lastUse < (profile.isV2ray() ? POOL_ACTIVE_V2_MS : POOL_ACTIVE_MS)) refill();
                 } catch (Throwable ignored) { }
             }
-        }, 2, 2, java.util.concurrent.TimeUnit.SECONDS);
+        }, 1, profile.isV2ray() ? 1 : 2, java.util.concurrent.TimeUnit.SECONDS);
         keeper = k;
     }
 
@@ -156,7 +169,7 @@ public final class AjkClient implements Upstream {
         synchronized (pool) {
             for (java.util.Iterator<Warm> it = pool.iterator(); it.hasNext(); ) {
                 Warm w = it.next();
-                if (now - w.at > POOL_TTL_MS || !alive(w.s)) { it.remove(); dead.add(w.s); }
+                if (now - w.at > ttl() || !alive(w.s)) { it.remove(); dead.add(w.s); }
             }
         }
         for (Stream s : dead) s.close();
@@ -168,8 +181,10 @@ public final class AjkClient implements Upstream {
 
     private boolean poolable() {
         if (muxActive()) return false;                 // mux keeps its own warm tunnels
-        if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5() || profile.isV2ray()) return false;
-        if (Profile.TYPE_GRPC.equals(profile.type) || Profile.TYPE_HTTPUPGRADE.equals(profile.type)) return false;
+        if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5()) return false;
+        // V2Ray, gRPC and HTTPUpgrade too: without it every new connection (each picture, each game login) first paid
+        // TCP + TLS + the transport's own handshake = 3-4 round trips.
+        if (profile.isV2ray() || Profile.TYPE_GRPC.equals(profile.type) || Profile.TYPE_HTTPUPGRADE.equals(profile.type)) return true;
         // XHTTP is pooled too: without it every new flow paid two extra TCP+TLS handshakes plus the GET/POST round
         // trips before its first byte moved, which is what made XHTTP feel slow. Set POOL_XHTTP = false to go back.
         boolean ws = Profile.TYPE_WS.equals(profile.type) && !wsRefused;
@@ -177,6 +192,9 @@ public final class AjkClient implements Upstream {
     }
 
     private Stream openWarm() throws IOException {
+        if (profile.isV2ray()) return new V2Stream(V2Conn.dial(profile));
+        if (Profile.TYPE_HTTPUPGRADE.equals(profile.type)) return HttpUpgradeStream.open(profile);
+        if (Profile.TYPE_GRPC.equals(profile.type)) return GrpcStream.open(profile);
         if (Profile.TYPE_WS.equals(profile.type) && !wsRefused) return WsStream.open(profile);
         XhttpStream x = new XhttpStream(profile);
         if (!x.awaitReady(8000)) { x.close(); throw new IOException("xhttp warm-up timed out"); }
@@ -199,7 +217,7 @@ public final class AjkClient implements Upstream {
         synchronized (pool) {
             while (!pool.isEmpty()) {
                 Warm w = pool.pollFirst();
-                if (now - w.at <= POOL_TTL_MS && alive(w.s)) { got = w.s; break; }
+                if (now - w.at <= ttl() && alive(w.s)) { got = w.s; break; }
                 w.s.close();
             }
         }
@@ -268,7 +286,7 @@ public final class AjkClient implements Upstream {
             return new Tunnel(s);
         }
         if (profile.isSocks5()) return Socks5.openTcp(profile, host, port);
-        if (profile.isV2ray()) return Tunnel.v2(V2Conn.open(profile, false, host, port));
+        if (profile.isV2ray()) return Tunnel.v2(openV2(false, host, port));
         Mux.Pool m = mux;
         if (m != null && !m.unsupported) {
             try { return Tunnel.mux(m.open(false, host, port)); }
@@ -281,7 +299,7 @@ public final class AjkClient implements Upstream {
     @Override public UdpTunnel openUdp(String host, int port) throws IOException {
         if (isLocalDns(host, port)) return new UdpTunnel(new java.net.DatagramSocket(), resolvers());
         if (profile.isSocks5()) return Socks5.openUdp(profile, host, port);
-        if (profile.isV2ray()) return UdpTunnel.v2(V2Conn.open(profile, true, host, port));
+        if (profile.isV2ray()) return UdpTunnel.v2(openV2(true, host, port));
         Mux.Pool m = mux;
         if (m != null && !m.unsupported) {
             try { return UdpTunnel.mux(m.open(true, host, port)); }
@@ -289,6 +307,21 @@ public final class AjkClient implements Upstream {
         }
         AjkChannel ch = begin(AjkChannel.CMD_UDP, host, port);
         return new UdpTunnel(ch);
+    }
+
+    /** A V2Ray connection to host:port, on a ready one when there is one. */
+    private V2Conn openV2(boolean udp, String host, int port) throws IOException {
+        if (poolOn) {
+            Stream w = takeWarm();
+            if (w instanceof V2Stream) {
+                V2Conn c = ((V2Stream) w).c;
+                try {
+                    c.begin(udp, host, port);
+                    return c;
+                } catch (IOException e) { /* went stale while idle: a fresh one */ }
+            }
+        }
+        return V2Conn.open(profile, udp, host, port);
     }
 
     private AjkChannel begin(int cmd, String host, int port) throws IOException {

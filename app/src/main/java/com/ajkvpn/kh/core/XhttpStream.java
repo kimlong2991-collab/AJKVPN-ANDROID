@@ -188,6 +188,7 @@ final class XhttpStream implements Stream {
                 return;                                       // an extra connection that did not open: the others carry on
             }
             upSocks.add(s);
+            if (low) Transport.lowLatency(s);
             if (closed) { s.close(); return; }
             if (first) upUp = true;
             OutputStream o = s.getOutputStream();
@@ -297,6 +298,18 @@ final class XhttpStream implements Stream {
         for (Thread t : ts) t.interrupt();
         downT.interrupt();
     }
+
+    /**
+     * Games over XHTTP: a POST waits for its answer, so with one upload connection every packet sent meanwhile waited up to a
+     * whole round trip. All upload connections open now instead of only once packets are already late.
+     */
+    @Override public void lowLatency() {
+        low = true;
+        if (!upWide) { upWide = true; for (int i = 1; i < UP_CONNS; i++) startUp(false); }
+        for (Socket s : upSocks) Transport.lowLatency(s);
+    }
+
+    private volatile boolean low;
 
     private static void closeQuiet(Socket s) {
         if (s != null) try { s.close(); } catch (IOException ignored) { }

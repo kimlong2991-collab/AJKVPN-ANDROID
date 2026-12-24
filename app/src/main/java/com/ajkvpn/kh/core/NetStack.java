@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * DNS (UDP/53) is proxied through the AJK UDP command; other UDP is relayed ({@link UdpRelay}) except QUIC (443),
  * which is refused with ICMP port-unreachable, and IPv6 is dropped, so apps fall back to TCP/IPv4 at once.
  */
-public final class NetStack implements FlowHost, DataPlane {
+public final class NetStack implements FlowHost, DataPlane, DnsProxy.Host {
     public interface Sink {
         /** Must consume the bytes synchronously (the buffer is reused). */
         void write(byte[] b, int off, int len);
@@ -57,7 +57,7 @@ public final class NetStack implements FlowHost, DataPlane {
     /** QUIC / HTTP3 (UDP 443) is carried through the tunnel (XUDP over mux) instead of being refused. */
     private volatile boolean allowQuic;
 
-    public void setAllowQuic(boolean on) { allowQuic = on; }
+    public void setAllowQuic(boolean on) { allowQuic = on; dns.noHttpsRecords = !on; }
 
     public NetStack(Sink sink, Upstream upstream) {
         this.sink = sink;
@@ -142,6 +142,7 @@ public final class NetStack implements FlowHost, DataPlane {
     @Override public void execute(Runnable task) { pool.execute(task); }
     @Override public int nextPacketId() { return nextId(); }
     @Override public void flowClosed(Object key, TcpFlow flow) { flows.remove((Key) key, flow); }
+    @Override public Upstream upstream() { return upstream; }
     @Override public void addUp(long n) { bytesUp.addAndGet(n); }
     @Override public void addDown(long n) { bytesDown.addAndGet(n); }
 
@@ -325,7 +326,7 @@ public final class NetStack implements FlowHost, DataPlane {
     }
 
     /** Sends a UDP datagram to the device (dst = app side). */
-    void sendUdp(int fromIp, int fromPort, int toIp, int toPort, byte[] data) {
+    @Override public void sendUdp(int fromIp, int fromPort, int toIp, int toPort, byte[] data) {
         int n = data.length;
         byte[] b = new byte[28 + n];
         Pkt.ipHeader(b, 28 + n, nextId(), Pkt.UDP, fromIp, toIp);

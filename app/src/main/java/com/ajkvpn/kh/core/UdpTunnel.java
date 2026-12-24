@@ -104,6 +104,12 @@ public class UdpTunnel {
         return d.length == 0 ? null : d;
     }
 
+    /** Game / call traffic: see {@link Stream#lowLatency}. Not for bulk users of UDP (WARP), which need the big buffers. */
+    public void lowLatency() {
+        if (v2 != null) v2.lowLatency();
+        else if (chan != null) chan.lowLatency();
+    }
+
     public void close() {
         if (closed) return;
         closed = true;

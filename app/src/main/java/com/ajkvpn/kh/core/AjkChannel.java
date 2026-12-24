@@ -144,6 +144,8 @@ public final class AjkChannel {
         s.close();
     }
 
+    void lowLatency() { s.lowLatency(); }
+
     // ------------------------------------------------------------------ command
     static byte[] encodeCommand(int cmd, String host, int port) throws IOException {
         return encodeCommand(cmd, host, port, 0);

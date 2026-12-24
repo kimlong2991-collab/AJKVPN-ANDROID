@@ -14,6 +14,12 @@ import java.security.SecureRandom;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -24,8 +30,12 @@ import java.util.concurrent.atomic.AtomicLong;
  * Login with a random user / password (RFC 1929): another app on the phone cannot use it as an open proxy.
  * CONNECT and UDP ASSOCIATE (the two commands tun2socks uses). UDP 443 (QUIC) is refused unless allowed, so browsers
  * use TCP, like the built-in engine.
+ *
+ * UDP: every flow is a {@link UdpFlow} (never waits for another one). DNS (UDP 53) goes through the shared {@link DnsProxy}:
+ * cache + one open tunnel per resolver. Before, EVERY lookup opened a tunnel of its own (TCP + TLS + WebSocket + AJK, 4-5
+ * round trips), kept it open for a minute, and the DNS cache setting did nothing with this engine.
  */
-public final class LocalSocks implements DataPlane {
+public final class LocalSocks implements DataPlane, DnsProxy.Host {
     private final Upstream up;
     /** Relay threads run above normal (Android: nice -5) so a busy UI or download does not delay small packets (ping, games). */
     private static final int RELAY_PRIORITY = 8;
@@ -40,8 +50,27 @@ public final class LocalSocks implements DataPlane {
     /** Called when tun2socks itself must stop too (set by the VPN service). */
     public volatile Runnable onStop;
 
+    /** All open game / call flows; the longest unused one goes when there are too many (peer to peer apps open hundreds). */
+    private static final int MAX_UDP_FLOWS = 128;
+    private final Set<UdpFlow> udpFlows = ConcurrentHashMap.newKeySet();
+
+    private final ExecutorService pool = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "ajk-socks-io");
+        t.setDaemon(true);
+        t.setPriority(RELAY_PRIORITY);
+        return t;
+    });
+    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "ajk-socks-timer");
+        t.setDaemon(true);
+        return t;
+    });
+    private final DnsProxy dns;
+
     public LocalSocks(Upstream up) throws IOException {
         this.up = up;
+        this.dns = new DnsProxy(this);
+        this.dns.noHttpsRecords = true;                          // QUIC is refused until setAllowQuic(true)
         SecureRandom r = new SecureRandom();
         this.user = "ajk" + Long.toHexString(r.nextLong() & Long.MAX_VALUE);
         this.pass = Long.toHexString(r.nextLong() & Long.MAX_VALUE) + Long.toHexString(r.nextLong() & Long.MAX_VALUE);
@@ -58,25 +87,106 @@ public final class LocalSocks implements DataPlane {
     /** socks5://user:pass@127.0.0.1:port - the proxy URL for tun2socks. */
     public String proxyUrl() { return "socks5://" + user + ":" + pass + "@127.0.0.1:" + port(); }
 
-    public void setAllowQuic(boolean on) { allowQuic = on; }
+    public void setAllowQuic(boolean on) { allowQuic = on; dns.noHttpsRecords = !on; }
+
+    /** Settings > DNS cache. */
+    public void setDnsCache(boolean on) {
+        dns.cacheOn = on;
+        if (!on) dns.clearCache();
+    }
+
+    /** Opens the DNS tunnel to these resolvers now, so the first lookup does not wait for it. */
+    public void warmDns(java.util.List<String> resolvers) {
+        for (String r : resolvers) {
+            byte[] b = AjkChannel.parseIPv4(r);
+            if (b != null) dns.warm(Pkt.i32(b, 0));
+        }
+        dnsTimer();
+    }
 
     @Override public long bytesUp() { return upBytes.get(); }
     @Override public long bytesDown() { return downBytes.get(); }
 
     /** Network switched: every running flow rides on the old path - close them, the apps reconnect at once. */
-    @Override public void networkChanged(boolean hard) { closeAll(); }
+    @Override public void networkChanged(boolean hard) {
+        closeAll();
+        dns.resetAll();
+        dnsTimer();
+    }
 
     @Override public void stop() {
         running = false;
         try { server.close(); } catch (IOException ignored) { }
         closeAll();
+        timer.shutdownNow();
+        pool.execute(dns::shutdown);
+        pool.shutdown();                                         // what is already queued (the closes) still runs
         Runnable r = onStop;
         if (r != null) r.run();
     }
 
+    /**
+     * All at once: closing a tunnel can wait (an XHTTP one flushes for up to 3 s, a socket of a dead network blocks), and one
+     * after the other kept the phone without internet for many seconds after every Wi-Fi <-> mobile switch.
+     */
     private void closeAll() {
-        for (AutoCloseable c : live.toArray(new AutoCloseable[0])) closeQuietly(c);
+        AutoCloseable[] all = live.toArray(new AutoCloseable[0]);
         live.clear();
+        for (AutoCloseable c : all) if (c instanceof Socket) closeQuietly(c);        // loopback: never blocks, the app sees it now
+        for (AutoCloseable c : all) if (!(c instanceof Socket)) execute(() -> closeQuietly(c));
+        for (UdpFlow f : udpFlows.toArray(new UdpFlow[0])) execute(f::close);
+    }
+
+    // ------------------------------------------------------------------ DnsProxy.Host
+
+    @Override public Upstream upstream() { return up; }
+
+    @Override public void execute(Runnable task) {
+        try { pool.execute(task); } catch (RejectedExecutionException ignored) { }   // stopped
+    }
+
+    @Override public void addDown(long n) { downBytes.addAndGet(n); }
+
+    /** The proxy knows its clients by (ip, port); here the "ip" is a number per lookup. */
+    private static final class DnsAsk {
+        final Assoc from; final byte[] head; final long at = UdpFlow.now();
+        DnsAsk(Assoc from, byte[] head) { this.from = from; this.head = head; }
+    }
+    private final Map<Integer, DnsAsk> asks = new ConcurrentHashMap<>();
+    private final AtomicInteger askId = new AtomicInteger();
+
+    @Override public void sendUdp(int fromIp, int fromPort, int toIp, int toPort, byte[] d) {
+        DnsAsk a = asks.remove(toIp);
+        if (a == null) return;
+        a.from.reply(a.head, d);
+        a.from.dnsDone();
+    }
+
+    /** Retries / keepalive of the DNS tunnels: every 250 ms while lookups come, slower after, off when the phone is quiet. */
+    private boolean dnsTicking;                                  // guarded by timer
+
+    private void dnsTimer() {
+        synchronized (timer) {
+            if (dnsTicking || !running) return;
+            dnsTicking = true;
+        }
+        nextTick(250);
+    }
+
+    private void nextTick(long ms) {
+        try {
+            timer.schedule(() -> {
+                try { dns.tick(System.currentTimeMillis()); } catch (Throwable ignored) { }
+                long now = UdpFlow.now();
+                for (Map.Entry<Integer, DnsAsk> e : asks.entrySet())
+                    if (now - e.getValue().at > 15000 && asks.remove(e.getKey(), e.getValue())) e.getValue().from.dnsDone();
+                long quiet = System.currentTimeMillis() - dns.lastQueryAt();
+                synchronized (timer) {
+                    if (quiet > 100_000 && asks.isEmpty()) { dnsTicking = false; return; }
+                }
+                nextTick(quiet < 12_000 || !asks.isEmpty() ? 250 : 2000);
+            }, ms, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException ignored) { }          // stopped
     }
 
     private static void closeQuietly(AutoCloseable c) {
@@ -92,10 +202,7 @@ public final class LocalSocks implements DataPlane {
                 if (!running) return;
                 continue;
             }
-            Thread t = new Thread(() -> serve(c), "ajk-socks");
-            t.setPriority(RELAY_PRIORITY);
-            t.setDaemon(true);
-            t.start();
+            execute(() -> serve(c));
         }
     }
 
@@ -193,88 +300,139 @@ public final class LocalSocks implements DataPlane {
 
     // ------------------------------------------------------------------ UDP
 
-    /** One UDP association: datagrams [RSV RSV FRAG ATYP ADDR PORT DATA] to / from tun2socks; one tunnel per destination. */
+    /** One UDP association (= one UDP socket of an app): datagrams [RSV RSV FRAG ATYP ADDR PORT DATA] to / from hev. */
+    private final class Assoc implements UdpFlow.Owner {
+        final Socket control;
+        final DatagramSocket ds;
+        volatile SocketAddress peer;
+        final Map<String, UdpFlow> flows = new ConcurrentHashMap<>();
+        final Map<UdpFlow, byte[]> heads = new ConcurrentHashMap<>();        // [RSV RSV FRAG ATYP ADDR PORT] of each flow's answers
+        private int asking;                                       // lookups without an answer yet
+        private long lastAsk;
+        private boolean other;                                    // carries more than DNS
+
+        Assoc(Socket control, DatagramSocket ds) { this.control = control; this.ds = ds; }
+
+        void reply(byte[] head, byte[] d) {
+            SocketAddress to = peer;
+            if (to == null) return;
+            byte[] o = new byte[head.length + d.length];
+            System.arraycopy(head, 0, o, 0, head.length);
+            System.arraycopy(d, 0, o, head.length, d.length);
+            try { ds.send(new DatagramPacket(o, o.length, to)); } catch (IOException ignored) { }
+        }
+
+        @Override public void received(UdpFlow f, byte[] d) {
+            byte[] h = heads.get(f);
+            if (h == null) return;
+            reply(h, d);
+            downBytes.addAndGet(d.length);
+        }
+
+        @Override public void sent(int n) { upBytes.addAndGet(n); }
+
+        @Override public void closed(UdpFlow f) {
+            udpFlows.remove(f);
+            heads.remove(f);
+            flows.values().remove(f);
+        }
+
+        synchronized void dnsAsked() { asking++; lastAsk = UdpFlow.now(); }
+
+        /**
+         * Android asks every lookup from a new port, and hev keeps a session for each: threads, sockets and an 86 KB stack
+         * for minutes. Answered and nothing else on it for a second: hang up, hev ends its session at once.
+         */
+        void dnsDone() {
+            synchronized (this) {
+                asking--;
+                if (asking > 0 || other) return;
+            }
+            try {
+                timer.schedule(() -> {
+                    synchronized (Assoc.this) {
+                        if (asking > 0 || other || UdpFlow.now() - lastAsk < 900) return;
+                    }
+                    closeQuietly(control);
+                }, 1000, TimeUnit.MILLISECONDS);
+            } catch (RejectedExecutionException ignored) { }
+        }
+
+        /** Reads what the app sends. Nothing in here waits for the network. */
+        void pump() {
+            byte[] buf = new byte[65535];
+            DatagramPacket pk = new DatagramPacket(buf, buf.length);
+            while (!ds.isClosed()) {
+                pk.setData(buf, 0, buf.length);
+                try { ds.receive(pk); } catch (IOException e) { return; }
+                if (!pk.getAddress().isLoopbackAddress()) continue;
+                SocketAddress from = pk.getSocketAddress();
+                if (!from.equals(peer)) peer = from;
+                int len = pk.getLength();
+                if (len < 10 || buf[2] != 0) continue;                  // fragments are not supported
+                int alen = Socks5.addressLength(buf, 3, len);
+                if (alen < 0) continue;
+                int hdr = 3 + alen;                                     // address length includes ATYP and PORT
+                if (hdr >= len) continue;
+                int dport = ((buf[hdr - 2] & 0xff) << 8) | (buf[hdr - 1] & 0xff);
+                if (dport == 443 && !allowQuic) continue;               // QUIC refused: browsers use TCP
+                byte[] data = java.util.Arrays.copyOfRange(buf, hdr, len);
+                if (dport == 53 && buf[3] == 1 && data.length >= 12) {
+                    int id;
+                    do { id = askId.incrementAndGet(); } while (id == 0);
+                    dnsAsked();
+                    asks.put(id, new DnsAsk(this, java.util.Arrays.copyOfRange(buf, 0, hdr)));
+                    upBytes.addAndGet(data.length);
+                    dns.query(id, 1, Pkt.i32(buf, 4), data);
+                    dnsTimer();
+                    continue;
+                }
+                String key = new String(buf, 3, alen, java.nio.charset.StandardCharsets.ISO_8859_1);
+                UdpFlow f = flows.get(key);
+                if (f == null) {
+                    String host = addressString(buf, 3);
+                    if (host == null) continue;
+                    synchronized (this) { other = true; }
+                    if (udpFlows.size() >= MAX_UDP_FLOWS) evictOldest();
+                    f = new UdpFlow(up, LocalSocks.this::execute, host, dport, this);
+                    heads.put(f, java.util.Arrays.copyOfRange(buf, 0, hdr));
+                    flows.put(key, f);
+                    udpFlows.add(f);
+                    f.start();
+                }
+                f.offer(data);
+            }
+        }
+
+        void end() {
+            ds.close();
+            for (UdpFlow f : flows.values()) execute(f::close);
+        }
+    }
+
+    private void evictOldest() {
+        UdpFlow old = null;
+        for (UdpFlow f : udpFlows) if (old == null || f.lastUse < old.lastUse) old = f;
+        if (old == null) return;
+        udpFlows.remove(old);
+        execute(old::close);
+    }
+
     private void udpAssociate(Socket c, InputStream in, OutputStream out) throws IOException {
         final DatagramSocket ds = new DatagramSocket(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0));
-        live.add(ds);
-        final Map<String, UdpTunnel> flows = new ConcurrentHashMap<>();
-        final SocketAddress[] peer = new SocketAddress[1];
+        final Assoc a = new Assoc(c, ds);
         try {
+            try { ds.setReceiveBufferSize(512 * 1024); } catch (IOException ignored) { }
             int p = ds.getLocalPort();
+            execute(a::pump);
             out.write(new byte[]{5, 0, 0, 1, 127, 0, 0, 1, (byte) (p >> 8), (byte) p});
             out.flush();
-            Thread pump = new Thread(() -> {
-                byte[] buf = new byte[65535];
-                while (!ds.isClosed()) {
-                    DatagramPacket pk = new DatagramPacket(buf, buf.length);
-                    try { ds.receive(pk); } catch (IOException e) { return; }
-                    if (!pk.getAddress().isLoopbackAddress()) continue;
-                    peer[0] = pk.getSocketAddress();
-                    int len = pk.getLength();
-                    if (len < 10 || buf[2] != 0) continue;              // fragments are not supported
-                    int alen = Socks5.addressLength(buf, 3, len);
-                    if (alen < 0) continue;
-                    int hdr = 3 + alen;                                  // address length includes ATYP and PORT
-                    if (hdr >= len) continue;
-                    int dport = ((buf[hdr - 2] & 0xff) << 8) | (buf[hdr - 1] & 0xff);
-                    if (dport == 443 && !allowQuic) continue;            // QUIC refused: browsers use TCP
-                    String key = new String(buf, 3, alen, java.nio.charset.StandardCharsets.ISO_8859_1);
-                    UdpTunnel ut = flows.get(key);
-                    if (ut == null) {
-                        String host = addressString(buf, 3);
-                        if (host == null || flows.size() >= 512) continue;
-                        try {
-                            ut = up.openUdp(host, dport);
-                        } catch (IOException e) {
-                            continue;
-                        }
-                        final UdpTunnel f = ut;
-                        final byte[] head = java.util.Arrays.copyOfRange(buf, 0, hdr);
-                        flows.put(key, f);
-                        AutoCloseable fc = f::close;
-                        live.add(fc);
-                        Thread rd = new Thread(() -> {
-                            try {
-                                byte[] d;
-                                while ((d = f.recv()) != null) {
-                                    byte[] o = new byte[head.length + d.length];
-                                    System.arraycopy(head, 0, o, 0, head.length);
-                                    System.arraycopy(d, 0, o, head.length, d.length);
-                                    SocketAddress to = peer[0];
-                                    if (to != null) ds.send(new DatagramPacket(o, o.length, to));
-                                    downBytes.addAndGet(d.length);
-                                }
-                            } catch (IOException ignored) {
-                            } finally {
-                                flows.remove(key, f);
-                                live.remove(fc);
-                                f.close();
-                            }
-                        }, "ajk-socks-udp");
-                        rd.setDaemon(true);
-                        rd.setPriority(RELAY_PRIORITY);
-                        rd.start();
-                    }
-                    try {
-                        ut.send(buf, hdr, len - hdr);
-                        upBytes.addAndGet(len - hdr);
-                    } catch (IOException e) {
-                        flows.remove(key, ut);
-                        ut.close();
-                    }
-                }
-            }, "ajk-socks-udp-pump");
-            pump.setDaemon(true);
-            pump.setPriority(RELAY_PRIORITY);
-            pump.start();
             // the association lives as long as the TCP control connection
             c.setSoTimeout(0);
             while (in.read() >= 0) { }
         } finally {
-            ds.close();
-            live.remove(ds);
-            for (UdpTunnel f : flows.values()) f.close();
-            flows.clear();
+            a.end();
+            closeQuietly(c);
         }
     }
 

@@ -93,4 +93,6 @@ final class HttpUpgradeStream implements Stream {
         closed = true;
         try { sock.close(); } catch (IOException ignored) { }
     }
+
+    @Override public void lowLatency() { Transport.lowLatency(sock); }
 }

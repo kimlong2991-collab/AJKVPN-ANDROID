@@ -20,6 +20,15 @@ import java.util.concurrent.atomic.AtomicInteger;
  * unreachable). Identical questions in flight are coalesced into one upstream query.
  */
 final class DnsProxy {
+    /** The engine the lookups come from: {@link NetStack} (built-in) or {@link LocalSocks} (hev-socks5-tunnel). */
+    interface Host {
+        Upstream upstream();
+        void execute(Runnable task);
+        void addDown(long n);
+        /** An answer for the client (toIp, toPort) that asked the resolver fromIp:fromPort. */
+        void sendUdp(int fromIp, int fromPort, int toIp, int toPort, byte[] data);
+    }
+
     // ---- timers. A DNS tunnel (dns / dns2) answers much slower than a WebSocket / XHTTP one (every lookup is a DNS query
     // across a recursive resolver plus the server's long-poll hold), so on those transports the timers are looser. With
     // the fast ones a lookup that merely took 1-2 s made the proxy declare the tunnel dead and REBUILD it, throwing away
@@ -31,7 +40,11 @@ final class DnsProxy {
     private final long suspectMs;      //  1200                6000    nothing came back at all for this long: probe the tunnel
     private final long probeFailMs;    //  1000                5000    probe unanswered for this long: tunnel is dead, rebuild it
     private final boolean slow;        // dns / dns2 transport
-    private static final long KEEPALIVE_MS = 25000;    // idle tunnel: tiny query so NAT / CDN / server never time it out
+    private final long keepaliveMs;    //  12000               25000   idle tunnel: tiny query so NAT / CDN / server never time it out
+    // (servers end a quiet DNS association after 15-20 s; without the shorter one every lookup after a short pause had
+    // to build a new tunnel first). Only while the phone is in use: no lookup for this long = the tunnel may go.
+    private static final long KEEP_WHILE_USED_MS = 90000;
+    private volatile long lastQuery = System.currentTimeMillis();
     private static final int MAX_TRIES = 3;
     private static final byte[] PROBE_Q = probeQuery();                                          // "a.root-servers.net IN A"
 
@@ -52,10 +65,12 @@ final class DnsProxy {
     private static final long STALE_MS = 10 * 60 * 1000L;
     private static final java.security.SecureRandom RND = new java.security.SecureRandom();
 
-    private final NetStack st;
+    private final Host st;
     private final ConcurrentHashMap<Integer, Chan> chans = new ConcurrentHashMap<Integer, Chan>();
     private volatile boolean stopped;
     volatile boolean cacheOn = true;
+    /** QUIC is refused, so the hints of an HTTPS / SVCB record (mostly "use HTTP/3") only cost a round trip: answered "none". */
+    volatile boolean noHttpsRecords;
 
     private static final class CacheEntry {
         final byte[] resp; final long at, expire, staleUntil, extS;   // extS: seconds added by the minimum-TTL clamp
@@ -77,15 +92,19 @@ final class DnsProxy {
     private final ConcurrentHashMap<String, Long> refreshing = new ConcurrentHashMap<String, Long>();
     final AtomicInteger hits = new AtomicInteger(), misses = new AtomicInteger();
 
-    DnsProxy(NetStack st) {
+    DnsProxy(Host st) {
         this.st = st;
-        slow = st.upstream instanceof AjkClient && (((AjkClient) st.upstream).profile().isDnsLike() || ((AjkClient) st.upstream).profile().isVayDns());
+        slow = st.upstream() instanceof AjkClient && (((AjkClient) st.upstream()).profile().isDnsLike() || ((AjkClient) st.upstream()).profile().isVayDns());
         pendingMs = slow ? 10000 : 8000;
         hedgeMs = slow ? 2500 : 800;
         retryMs = slow ? 4000 : 1200;
         suspectMs = slow ? 6000 : 1200;
+        keepaliveMs = slow ? 25000 : 12000;
         probeFailMs = slow ? 5000 : 1000;
     }
+
+    /** When the last lookup of an app came in (System.currentTimeMillis()). */
+    long lastQueryAt() { return lastQuery; }
 
     void clearCache() { synchronized (cache) { cache.clear(); } }
 
@@ -147,6 +166,7 @@ final class DnsProxy {
 
     void query(int cIp, int cPort, int dIp, byte[] q) {
         if (stopped || q.length < 12) return;
+        lastQuery = System.currentTimeMillis();
         // IPv6 is not carried through this VPN, so an AAAA question gets an instant "no such record": apps then use IPv4
         // at once instead of trying (and waiting on) an address that can never connect.
         if ((q[2] & 0x80) == 0 && ((q[2] >> 3) & 0xf) == 0 && u16(q, 4) == 1) {
@@ -154,7 +174,7 @@ final class DnsProxy {
             // dns / dns2 transports: apps (Chrome, TikTok, Facebook ...) send an HTTPS / SVCB record lookup next to every A lookup.
             // Their only use is optional hints (ALPN / ECH) and every one costs a round trip across the slow DNS tunnel, so they
             // get an instant "no such record" too: the app just uses the A answer.
-            if (qt == 28 || (slow && (qt == 65 || qt == 64))) {
+            if (qt == 28 || ((slow || noHttpsRecords) && (qt == 65 || qt == 64))) {
                 st.sendUdp(dIp, 53, cIp, cPort, shortReply(q, 0));
                 return;
             }
@@ -419,7 +439,7 @@ final class DnsProxy {
                 if (tunnel != null || opening) return;
                 opening = true;
             }
-            st.pool.execute(new Runnable() { public void run() { openAndRead(); } });
+            st.execute(new Runnable() { public void run() { openAndRead(); } });
         }
 
         void query(int cIp, int cPort, byte[] q, String qk) {
@@ -458,7 +478,7 @@ final class DnsProxy {
                     queued.add(p.q);
                     if (!opening) {
                         opening = true;
-                        st.pool.execute(new Runnable() { public void run() { openAndRead(); } });
+                        st.execute(new Runnable() { public void run() { openAndRead(); } });
                     }
                     return;
                 }
@@ -491,7 +511,7 @@ final class DnsProxy {
                         queued.clear();
                         for (Pending p : pending.values()) { queued.add(p.q); p.sentAt = now; }
                         opening = true;
-                        st.pool.execute(new Runnable() { public void run() { openAndRead(); } });
+                        st.execute(new Runnable() { public void run() { openAndRead(); } });
                     }
                     return;
                 }
@@ -509,7 +529,8 @@ final class DnsProxy {
                         probeFails++;
                         if (suspect || probeFails >= 2) dead = true;
                     }
-                } else if (suspect || (pending.isEmpty() && now - Math.max(lastRx, lastTx) >= KEEPALIVE_MS)) {
+                } else if (suspect || (pending.isEmpty() && now - Math.max(lastRx, lastTx) >= keepaliveMs
+                        && (slow || now - lastQuery < KEEP_WHILE_USED_MS))) {
                     byte[] q = PROBE_Q.clone();
                     q[0] = (byte) RND.nextInt(256); q[1] = (byte) RND.nextInt(256);
                     resend.add(null);                                // marker: send a probe after the lock is released
@@ -559,7 +580,7 @@ final class DnsProxy {
                 if (!opening && (!queued.isEmpty() || !keepQueries)) { opening = true; start = true; }
             }
             if (t != null) t.close();
-            if (start && !stopped) st.pool.execute(new Runnable() { public void run() { openAndRead(); } });
+            if (start && !stopped) st.execute(new Runnable() { public void run() { openAndRead(); } });
         }
 
         /** Writing to / reading from the current tunnel failed. */
@@ -572,7 +593,7 @@ final class DnsProxy {
         private void openAndRead() {
             UdpTunnel t;
             try {
-                t = st.upstream.openUdp(Pkt.ip(dIp), 53);
+                t = st.upstream().openUdp(Pkt.ip(dIp), 53);
             } catch (Throwable e) {
                 synchronized (this) { opening = false; queued.clear(); }
                 return;                                  // tick() tries again while queries are still wanted
@@ -630,13 +651,13 @@ final class DnsProxy {
                         byte[] c = d.clone();
                         c[0] = (byte) w.id0; c[1] = (byte) w.id1;
                         c[2] = (byte) ((c[2] & ~1) | w.rd);
-                        st.bytesDown.addAndGet(c.length);
+                        st.addDown(c.length);
                         st.sendUdp(w.dIp, 53, w.ip, w.port, c);
                     }
                 }
             }
             if (p.ip == 0) return;                   // background refresh / probe: nobody is waiting
-            st.bytesDown.addAndGet(d.length);
+            st.addDown(d.length);
             st.sendUdp(p.from, 53, p.ip, p.port, d);
         }
 

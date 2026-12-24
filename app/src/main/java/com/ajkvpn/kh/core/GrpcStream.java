@@ -425,4 +425,6 @@ final class GrpcStream implements Stream {
         try { sock.close(); } catch (IOException ignored) {}
         inbox.offer(CLOSE);
     }
+
+    @Override public void lowLatency() { Transport.lowLatency(sock); }
 }

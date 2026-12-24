@@ -47,6 +47,7 @@ public final class TlsPins {
     public static void forget(String host, int port) {
         String k = key(host, port);
         MEM.remove(k);
+        Transport.forgetPinned(k);
         Backend b = backend;
         if (b != null) b.remove(k);
     }

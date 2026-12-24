@@ -36,11 +36,13 @@ private const val ENC = Cipher.ENCRYPT_MODE
 private const val DEC = Cipher.DECRYPT_MODE
 
 /** One VLESS or VMess connection over TCP / TLS / WebSocket. No library. */
-internal class V2Conn private constructor(private val p: Profile, private val udp: Boolean) {
+internal class V2Conn private constructor(private val p: Profile) {
     private lateinit var readExact: (ByteArray) -> Unit
     private lateinit var readSome: () -> ByteArray?
     private lateinit var send: (ByteArray) -> Unit
     private lateinit var closer: () -> Unit
+    private var low: () -> Unit = {}
+    private var udp = false
     private val vmess = p.proto == "vmess"
     private val rnd = SecureRandom()
     private val key = ByteArray(16).also { rnd.nextBytes(it) }
@@ -60,6 +62,7 @@ internal class V2Conn private constructor(private val p: Profile, private val ud
                 readSome = { w.readSome() }
                 send = { w.write(it, 0, it.size) }
                 closer = { w.close() }
+                low = { w.lowLatency() }
             }
             "httpupgrade" -> {
                 val h = HttpUpgradeStream.open(p)
@@ -67,6 +70,7 @@ internal class V2Conn private constructor(private val p: Profile, private val ud
                 readSome = { h.readSome() }
                 send = { h.write(it, 0, it.size) }
                 closer = { h.close() }
+                low = { h.lowLatency() }
             }
             "grpc" -> {
                 val g = GrpcStream.open(p)
@@ -74,6 +78,7 @@ internal class V2Conn private constructor(private val p: Profile, private val ud
                 readSome = { g.readSome() }
                 send = { g.write(it, 0, it.size) }
                 closer = { g.close() }
+                low = { g.lowLatency() }
             }
             "xhttp", "splithttp" -> {
                 val x = V2XhttpStream.open(p)
@@ -81,6 +86,7 @@ internal class V2Conn private constructor(private val p: Profile, private val ud
                 readSome = { x.readSome() }
                 send = { x.write(it, 0, it.size) }
                 closer = { x.close() }
+                low = { x.lowLatency() }
             }
             else -> {
                 val s = Transport.connect(p)
@@ -91,6 +97,7 @@ internal class V2Conn private constructor(private val p: Profile, private val ud
                 readSome = { val b = ByteArray(16384); val n = i.read(b); if (n <= 0) null else b.copyOf(n) }
                 send = { o.write(it); o.flush() }
                 closer = { s.close() }
+                low = { Transport.lowLatency(s) }
             }
         }
     }
@@ -246,6 +253,16 @@ internal class V2Conn private constructor(private val p: Profile, private val ud
 
     fun close() = closer()
 
+    /** Game / call traffic: see [Stream.lowLatency]. */
+    fun lowLatency() = low()
+
+    /** The VLESS / VMess request on a connection made by [dial]. Closes it on failure. */
+    @Throws(IOException::class)
+    fun begin(udp: Boolean, host: String, port: Int) {
+        this.udp = udp
+        try { request(host, port) } catch (e: Exception) { close(); throw IOException(e.message) }
+    }
+
     companion object {
         @JvmStatic
         fun uuid(s: String): ByteArray {
@@ -256,11 +273,14 @@ internal class V2Conn private constructor(private val p: Profile, private val ud
 
         @JvmStatic
         fun open(p: Profile, udp: Boolean, host: String, port: Int): V2Conn {
-            val c = V2Conn(p, udp)
-            c.connect()
-            try { c.request(host, port) } catch (e: Exception) { c.close(); throw IOException(e.message) }
+            val c = dial(p)
+            c.begin(udp, host, port)
             return c
         }
+
+        /** TCP + TLS + transport handshake only: the target is named later by [begin]. */
+        @JvmStatic
+        fun dial(p: Profile): V2Conn = V2Conn(p).also { it.connect() }
 
         /** vless:// URL or vmess://base64(JSON) -> internal ajk:// link. */
         @JvmStatic

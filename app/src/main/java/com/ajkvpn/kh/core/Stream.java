@@ -9,4 +9,10 @@ interface Stream {
     void write(byte[] b, int off, int len) throws IOException;
 
     void close();
+
+    /**
+     * This stream carries game / call UDP: keep little unsent data in the kernel, so that after a stall of the link
+     * fresh packets do not queue behind seconds of old ones (see {@link Transport#lowLatency}).
+     */
+    default void lowLatency() { }
 }

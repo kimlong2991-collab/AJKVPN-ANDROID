@@ -155,18 +155,28 @@ final class WsStream implements Stream {
         if (closed) throw new IOException("stream closed");
         byte[] f = frame(0x2, b, off, len);
         synchronized (wlock) {
-            out.write(f);
-            out.flush();
+            writing = true;
+            try {
+                out.write(f);
+                out.flush();
+            } finally {
+                writing = false;
+            }
         }
     }
+
+    /** A write is running, maybe stuck on a dead network: close() must not wait behind it. */
+    private volatile boolean writing;
 
     @Override public void close() {
         if (closed) return;
         closed = true;
-        try {
+        if (!writing) try {
             byte[] f = frame(0x8, new byte[0], 0, 0);
             synchronized (wlock) { out.write(f); out.flush(); }
         } catch (Exception ignored) { }
         try { sock.close(); } catch (IOException ignored) { }
     }
+
+    @Override public void lowLatency() { Transport.lowLatency(sock); }
 }

@@ -37,6 +37,7 @@ final class UdpRelay {
         void run() {
             try {
                 final UdpTunnel t = stack.upstream.openUdp(Pkt.ip(dst), dport);
+                t.lowLatency();
                 synchronized (this) {
                     if (closed) { t.close(); return; }
                     tunnel = t;

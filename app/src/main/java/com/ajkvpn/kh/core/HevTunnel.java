@@ -62,6 +62,10 @@ public final class HevTunnel {
             "  udp-recv-buffer-size: 1048576\n" +         // games / calls: a burst of UDP is not dropped
             "  udp-copy-buffer-nums: 32\n" +
             "  connect-timeout: 10000\n" +
+            // a game that is quiet for a minute (lobby, loading) kept losing its UDP session at hev's default of 60 s and came
+            // back to the game server from another port = "reconnecting". Same limit as rpanel now.
+            "  udp-read-write-timeout: 180000\n" +
+            "  udp-new-timeout: 60000\n" +
             "  log-level: warn\n";
         File f = new File(dir, "hev-socks5-tunnel.yml");
         try (FileOutputStream o = new FileOutputStream(f)) {

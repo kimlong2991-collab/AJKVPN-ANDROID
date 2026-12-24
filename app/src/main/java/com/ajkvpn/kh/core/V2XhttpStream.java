@@ -352,8 +352,11 @@ final class V2XhttpStream implements Stream {
 
     @Override public void close() {
         if (closed) return; closed = true;
-        try { synchronized (wlock) { if (h2) { /* GET already half-closed; the socket close ends everything */ } else { out.write("0\r\n\r\n".getBytes("ISO-8859-1")); } out.flush(); } } catch (Exception ignored) {}
+        // h2: the GET is already half-closed, the socket close ends everything (no lock: a stuck writer may hold it)
+        if (!h2) try { synchronized (wlock) { { out.write("0\r\n\r\n".getBytes("ISO-8859-1")); } out.flush(); } } catch (Exception ignored) {}
         try { sock.close(); } catch (IOException ignored) {}
         inbox.offer(CLOSE);
     }
+
+    @Override public void lowLatency() { Transport.lowLatency(sock); }
 }

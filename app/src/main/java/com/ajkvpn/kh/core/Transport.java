@@ -27,6 +27,34 @@ final class Transport {
     /** Requested TCP send / receive buffer (bytes); the kernel clamps it to its configured maximum. */
     static final int SOCK_BUF = 4 * 1024 * 1024;
     static final int HANDSHAKE_TIMEOUT_MS = 15000;
+    /** Send buffer of a connection that carries one game / call UDP flow. */
+    static final int GAME_SOCK_BUF = 64 * 1024;
+
+    static void lowLatency(Socket s) {
+        if (s == null) return;
+        try { s.setSendBufferSize(GAME_SOCK_BUF); } catch (Exception ignored) { }
+    }
+
+    /**
+     * Asking for a fixed buffer switches the kernel's automatic buffer tuning OFF and is cut to the phone's rmem_max /
+     * wmem_max. On phones where that maximum is small (212 KB is common) every download was held to that window: at 100 ms
+     * about 15 Mbit/s, whatever the link could do. So the fixed size is used only where the phone really grants it;
+     * elsewhere the kernel sizes the buffers itself (up to tcp_rmem / tcp_wmem, several MB). Checked once.
+     */
+    private static volatile Boolean bigRcv, bigSnd;
+
+    private static void probeBuffers() {
+        if (bigSnd != null) return;
+        boolean r = false, w = false;
+        try (Socket t = new Socket()) {
+            t.setReceiveBufferSize(SOCK_BUF);
+            t.setSendBufferSize(SOCK_BUF);
+            r = t.getReceiveBufferSize() >= SOCK_BUF;
+            w = t.getSendBufferSize() >= SOCK_BUF;
+        } catch (Exception ignored) { }
+        bigRcv = r;
+        bigSnd = w;
+    }
 
     /** Overridable for tests. On Android the default verifier is the platform one. */
     static volatile HostnameVerifier hostnameVerifier = null;
@@ -52,6 +80,23 @@ final class Transport {
      * (trust on first use, see {@link TlsPins}) for this host:port, so a different certificate is always rejected.
      */
     static SSLSocketFactory pinnedFactory(final String host, final int port) throws IOException {
+        // one factory per server: a new one each time had an empty session cache, so every connection to a self-signed
+        // server paid a full TLS handshake (certificate + signature) instead of a short resumed one
+        String key = TlsPins.key(host, port);
+        SSLSocketFactory f = PINNED.get(key);
+        if (f == null) {
+            f = newPinnedFactory(host, port);
+            PINNED.put(key, f);
+        }
+        return f;
+    }
+
+    private static final ConcurrentHashMap<String, SSLSocketFactory> PINNED = new ConcurrentHashMap<String, SSLSocketFactory>();
+
+    /** The pin of this server was reset: its remembered TLS sessions go too. */
+    static void forgetPinned(String key) { PINNED.remove(key); }
+
+    private static SSLSocketFactory newPinnedFactory(final String host, final int port) throws IOException {
         try {
             SSLContext c = SSLContext.getInstance("TLS");
             c.init(null, new TrustManager[]{new X509TrustManager() {
@@ -158,9 +203,10 @@ final class Transport {
             try { raw.setPerformancePreferences(0, 2, 1); } catch (Exception ignored) { }
             // Bandwidth-delay product: 20 Mbit/s x 600 ms = 1.5 MB in flight. The default send buffer caps the upload
             // well below that. Set BEFORE connect so the receive window scale is negotiated for the larger buffer too.
-            // The kernel clamps the value to its own maximum, so asking for more than allowed is harmless.
-            try { raw.setSendBufferSize(SOCK_BUF); } catch (Exception ignored) { }
-            try { raw.setReceiveBufferSize(SOCK_BUF); } catch (Exception ignored) { }
+            // Only where the phone grants the full size: see probeBuffers.
+            probeBuffers();
+            if (bigSnd) try { raw.setSendBufferSize(SOCK_BUF); } catch (Exception ignored) { }
+            if (bigRcv) try { raw.setReceiveBufferSize(SOCK_BUF); } catch (Exception ignored) { }
             raw.connect(new InetSocketAddress(ip, port), timeout);
             return raw;
         } catch (IOException e) {

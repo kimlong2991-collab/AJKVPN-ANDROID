@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.4.29 – faster and steadier for every server type, game UDP
+* versionCode 50, versionName 1.4.29.
+* DNS with the hev engine: every lookup opened a tunnel of its own (4-5 round trips) and the "DNS cache" setting did nothing.
+  Now one open tunnel per resolver, the cache works, answered lookups are hung up at once.
+* Ready connections for V2RAY (ws, xhttp, grpc, httpupgrade, tcp) and AJK gRPC / HTTPUpgrade, like AJK WebSocket / XHTTP.
+* Game / call UDP (`core/UdpFlow.java`): opening a tunnel or a slow one no longer holds up the app's other packets; after a
+  stall, packets older than 0.4 s are dropped instead of arriving in one burst; small send buffer; AJK XHTTP opens all its upload
+  connections for a game at once. A quiet game keeps its session 3 minutes (was 1). At most 128 UDP flows.
+* False "network changed" resets removed: only the address the tunnels really use counts (not VoLTE / standby data /
+  hotspot), and the 15 s stall check asks the server before it cuts anything.
+* After a real Wi-Fi <-> mobile switch all old tunnels are closed together, not one after the other.
+* TCP buffers: the fixed 4 MB is used only on phones that grant it; elsewhere the kernel tunes them (it was capped before).
+* Self-signed TLS servers: TLS sessions are resumed.
+* Test: `jvm-tests` `UdpFlowTest` (no server needed).
+
 ## 1.4.28 – header icons closer together
 * versionCode 49, versionName 1.4.28.
 * 4 dp instead of 8 dp between the ms test, QR scan and new folder buttons.

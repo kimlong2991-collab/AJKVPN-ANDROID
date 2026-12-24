@@ -115,7 +115,8 @@ class AjkVpnService : VpnService() {
                     val now = lp.linkAddresses.mapNotNull { la -> (la.address as? java.net.Inet4Address)?.hostAddress }.toSet()
                     val old = curAddrs
                     curAddrs = now
-                    if (old.isNotEmpty() && now.isNotEmpty() && old != now) networkChanged(true)
+                    // only when an address the tunnels use is GONE; one that is added (carrier, hotspot) breaks nothing
+                    if (old.isNotEmpty() && now.isNotEmpty() && !now.containsAll(old)) networkChanged(true)
                 }
             }
             cm.registerDefaultNetworkCallback(cb)
@@ -130,9 +131,10 @@ class AjkVpnService : VpnService() {
     }
 
     // ---- watchdog: recovery when no callback comes. Android 5 / 6 have no default-network callback, and some phones
-    // miss events (carrier re-attach, VoLTE call, 4G <-> 5G). Every 2 s: (1) the phone's IPv4 addresses changed ->
+    // miss events (carrier re-attach, VoLTE call, 4G <-> 5G). Every 2 s: (1) the IPv4 address the tunnels go out from changed ->
     // rebuild the tunnels; (2) for 15 s nothing came back while apps only trickled out retries (4-64 KB: lookups,
-    // connection attempts) -> the path is dead, rebuild. A real upload sends far more and is never cut.
+    // connection attempts) -> one real check through the server; it fails too -> the path is
+    // dead, rebuild. A real upload sends far more and is never cut.
     @Volatile private var watchdog: Thread? = null
 
     private fun startWatchdog() {
@@ -166,7 +168,10 @@ class AjkVpnService : VpnService() {
                     } else if (now - stallSince >= 15_000 && up - upAtStall in 4 * 1024..64 * 1024) {
                         // only retries trickle out (lookups, connection attempts); a real upload moves far more
                         stallSince = 0L
-                        networkChanged(true)
+                        // one app calling a dead address looked the same and cut every game and call of the phone
+                        val c = client ?: continue
+                        val ok = try { c.probe("1.1.1.1", 443, 5000); true } catch (e: Exception) { false }
+                        if (!ok && watchdog === me && running) networkChanged(true)
                     }
                 } else if (down != lastDown) {
                     stallSince = 0L
@@ -186,20 +191,17 @@ class AjkVpnService : VpnService() {
         t?.interrupt()
     }
 
-    /** IPv4 addresses of the phone's real interfaces (not the VPN's tun). */
+    /**
+     * The phone's IPv4 address towards the internet: the one every tunnel socket uses (this app is outside the VPN). No packet
+     * is sent. Before, ALL interfaces were compared, so the carrier's VoLTE / standby data interface coming and going, or the
+     * hotspot, "changed the network" and every running game and call was cut although Wi-Fi was fine.
+     */
     private fun localIpv4(): Set<String> = try {
-        val out = HashSet<String>()
-        val ifs = java.net.NetworkInterface.getNetworkInterfaces()
-        while (ifs != null && ifs.hasMoreElements()) {
-            val nif = ifs.nextElement()
-            if (!nif.isUp || nif.isLoopback || nif.name.startsWith("tun")) continue
-            val en = nif.inetAddresses
-            while (en.hasMoreElements()) {
-                val a = en.nextElement()
-                if (a is java.net.Inet4Address) a.hostAddress?.let { out.add(it) }
-            }
+        java.net.DatagramSocket().use { s ->
+            s.connect(java.net.InetSocketAddress(java.net.InetAddress.getByAddress(byteArrayOf(1, 1, 1, 1)), 53))
+            val a = s.localAddress
+            if (a is java.net.Inet4Address && !a.isAnyLocalAddress) setOf(a.hostAddress ?: "") else emptySet()
         }
-        out
     } catch (e: Exception) {
         emptySet()
     }
@@ -434,7 +436,7 @@ class AjkVpnService : VpnService() {
 
         // hev-socks5-tunnel first (C, lwIP): raw IP packets of the VPN interface -> hev -> local SOCKS5 (LocalSocks,
         // random login) -> the AJK client, for every server type. Any problem: the built-in engines below.
-        val hev = startHev(client, tun, tune.quic)
+        val hev = startHev(client, tun, tune.quic, dnsCache)
         if (hev != null) {
             runPlane(my, hev, client, tun, dnsUse)
             return
@@ -615,7 +617,7 @@ class AjkVpnService : VpnService() {
     }
 
     /** hev-socks5-tunnel on the VPN interface (hev does not close it); null = not available / failed to start. */
-    private fun startHev(client: AjkClient, tun: ParcelFileDescriptor, quic: Boolean): LocalSocks? {
+    private fun startHev(client: AjkClient, tun: ParcelFileDescriptor, quic: Boolean, dnsCache: Boolean): LocalSocks? {
         if (!HevTunnel.available()) {
             android.util.Log.w("AjkVpn", "hev-socks5-tunnel not loaded, built-in engine used: ${HevTunnel.loadError()}")
             return null
@@ -624,6 +626,7 @@ class AjkVpnService : VpnService() {
         return try {
             socks = LocalSocks(client)
             socks.setAllowQuic(quic)
+            socks.setDnsCache(dnsCache)
             HevTunnel.start(cacheDir, tun.fd, HevTunnel.MTU, socks.port(), socks.user, socks.pass)   // same MTU as the interface
             socks.onStop = Runnable { HevTunnel.stop() }
             socks
@@ -651,6 +654,7 @@ class AjkVpnService : VpnService() {
         client.enablePool(true)                          // keep ready connections: new flows skip TCP/TLS/WS setup
         registerNetWatch()
         startShare(my, client, dns, mtu = HevTunnel.MTU)
+        p.warmDns(dns)                                   // DNS tunnel is open before the first lookup
         main.post {
             if (alive(my)) {
                 VpnState.set(Status.CONNECTED)
