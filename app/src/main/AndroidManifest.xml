@@ -174,6 +174,39 @@
 
         </service>
 
+        <!-- Control Center / Quick Settings button (Android 7+) -->
+        <service
+            android:name=".VpnTile"
+            android:exported="true"
+            android:icon="@drawable/ic_power"
+            android:label="@string/app_title"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- home-screen connect button (every Android version) -->
+        <receiver
+            android:name=".VpnWidget"
+            android:exported="true"
+            android:label="@string/app_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/vpn_widget" />
+        </receiver>
+
+        <!-- taps on the widget / "Connect" notification -->
+        <receiver
+            android:name=".VpnSwitch"
+            android:exported="false" />
+
     </application>
 
 </manifest>

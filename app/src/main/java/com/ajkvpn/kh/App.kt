@@ -17,6 +17,7 @@ class App : Application() {
         Store.loadAsync()          // servers / subscriptions load in the background: the first screen never waits for them
         // stable device ID (same HWID shown in the menu) + name: the server's device limit counts by this ID
         com.ajkvpn.kh.core.AjkChannel.setDevice(Store.deviceUuid, "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} - Android")
+        VpnToggle.refresh(this)    // a widget may still show the state of a killed process
         Integrity.verify(this)
         com.ajkvpn.kh.core.AjkChannel.setAttest(Integrity.currentSha256(this))   // server's SHA256 check (Android only)
         // killed while hotspot guests were routed into the VPN, and the VPN did not come back: give them normal internet

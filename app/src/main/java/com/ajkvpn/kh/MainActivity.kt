@@ -394,6 +394,7 @@ open class MainActivity : AppCompatActivity() {
         logoAnim()?.stop()
         mood.pause()
         ui.removeCallbacks(expiryRun)
+        if (Store.isLoaded) VpnToggle.refresh(this)     // server list, language or permission may have changed
         VpnState.listeners.remove(listener)
         pulse?.cancel()
         pulse = null
@@ -408,6 +409,11 @@ open class MainActivity : AppCompatActivity() {
 
     private fun handleIntent(i: Intent?) {
         i ?: return
+        if (VpnToggle.isOpenConnect(this, i)) {              // tile / widget / notification, first time only
+            i.action = null
+            if (!VpnToggle.isOn) onConnectClicked()
+            return
+        }
         val text = when (i.action) {
             Intent.ACTION_VIEW -> i.dataString
             Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)
@@ -601,7 +607,7 @@ open class MainActivity : AppCompatActivity() {
         if (pos >= 0) Anim.flow(b.rvServers, prevPos, pos, dp(8))      // waterfall runs card by card from the old pick to the new one (e.g. SG -> VN)
         val st = VpnState.status
         if (st == Status.CONNECTED || st == Status.CONNECTING) AjkVpnService.start(this, id)   // switch on the fly
-        else render()
+        else { render(); VpnToggle.refresh(this) }
     }
 
     // ------------------------------------------------------------------ phone -> server -> Cloudflare

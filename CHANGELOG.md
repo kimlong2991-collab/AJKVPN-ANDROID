@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.31 – Control Center button, one-tap fast connect
+* versionCode 52, versionName 1.4.31.
+* Control Center / Quick Settings tile (Android 7+): tap = connect, tap again = disconnect, shows the server. Settings > Control
+  Center button > Add (Android 13+ asks by itself; 7 - 12: edit the panel and drag it up).
+* Home-screen widget and a "Connect" notification for every Android version (5 and newer). The notification is on by default on
+  Android 5 / 6 only; Settings > Connect button in notifications.
+* Fast connect: the VPN is up at once and the server is checked while it runs; a dead server still ends in "Connection failed".
+  DNS / DNS2 / VDNS servers and WARP are checked first as before.
+* Fixed: the clean-up of the last connection could stop the packet engine of the next one after a quick reconnect.
+
 ## 1.4.30 – MTU 1420
 * versionCode 51, versionName 1.4.30.
 * VPN interface MTU 1500 -> 1420 for every engine (hev, Rust, Java) and the root hotspot; TCP segments 1460 -> 1380, DNS

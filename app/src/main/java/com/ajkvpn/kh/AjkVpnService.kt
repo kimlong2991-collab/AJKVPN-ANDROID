@@ -354,6 +354,7 @@ class AjkVpnService : VpnService() {
             teardown(Status.ERROR, "App signature could not be verified")
             return false
         }
+        VpnToggle.granted(this, true)
         return true
     }
 
@@ -389,6 +390,8 @@ class AjkVpnService : VpnService() {
 
     private fun runVpn(my: Int, profile: Profile, dns: List<String>, bypassLan: Boolean, cc: Int, dnsCache: Boolean, tune: Tune) {
         val client: AjkClient
+        val fast = retries == 0 && !VpnState.warp && profile.type != Profile.TYPE_DNS && profile.type != Profile.TYPE_DNS2 &&
+            profile.type != Profile.TYPE_VAYDNS
         try {
             if (profile.notice) throw java.io.IOException("Subscription expired - renew it, then update the subscription")
             if (profile.isExpired()) throw java.io.IOException("This server has expired")
@@ -398,8 +401,12 @@ class AjkVpnService : VpnService() {
             client.setLocalDns { phoneDns() }            // DNS switch off on V2RAY / SOCKS5
             AjkClient.resetPathState()                   // nothing learned on an earlier network / connection carries over
             client.setMux(tune.mux, tune.muxSessions)    // XTCP / XUDP: app connections share a few warm tunnels
-            // Verify server, secret and path first so we never show "connected" for a dead server.
-            client.probe("1.1.1.1", 443, 12000)
+            // One tap = connected, like v2rayNG: the VPN interface comes up at once and the server is checked while it is
+            // already in use ([verify] switches it off again when it is dead). Before, everything waited for that check:
+            // DNS, TCP, TLS, the transport and a connection to 1.1.1.1.
+            // Checked first as before: DNS tunnels (slow to open, their address is needed for the interface), WARP, and
+            // coming back after the app was killed (the network may not be up yet).
+            if (!fast) client.probe("1.1.1.1", 443, 12000)
         } catch (e: Exception) {
             if (retries > 0 && alive(my) && e is IOException && !profile.notice && !profile.isExpired() && Store.allowedHere(profile)) {
                 retries--
@@ -436,6 +443,7 @@ class AjkVpnService : VpnService() {
 
         // hev-socks5-tunnel first (C, lwIP): raw IP packets of the VPN interface -> hev -> local SOCKS5 (LocalSocks,
         // random login) -> the AJK client, for every server type. Any problem: the built-in engines below.
+        if (fast) verify(my, client, profile)
         val hev = startHev(client, tun, tune.quic, dnsCache)
         if (hev != null) {
             runPlane(my, hev, client, tun, dnsUse)
@@ -515,6 +523,28 @@ class AjkVpnService : VpnService() {
             // closed
         }
         if (alive(my)) main.post { if (alive(my)) teardown(Status.IDLE, null) }
+    }
+
+    /**
+     * The check of a fast connect, next to the running VPN. A dead server or a wrong secret still ends in "Connection failed" with
+     * the reason. Tried again before that: a first packet is easily lost on mobile data, or the network is just changing.
+     */
+    private fun verify(my: Int, client: AjkClient, profile: Profile) {
+        Thread({
+            var why: Exception? = null
+            for (i in 0 until 3) {
+                if (!alive(my)) return@Thread
+                try {
+                    client.probe("1.1.1.1", 443, 10000)
+                    return@Thread
+                } catch (e: Exception) {
+                    why = e
+                }
+                try { Thread.sleep(500L * (i + 1)) } catch (e: InterruptedException) { return@Thread }
+            }
+            val e = why ?: return@Thread
+            main.post { if (alive(my)) teardown(Status.ERROR, hide(profile, friendly(e))) }
+        }, "ajk-verify").apply { isDaemon = true }.start()
     }
 
     /**
@@ -627,13 +657,12 @@ class AjkVpnService : VpnService() {
             socks = LocalSocks(client)
             socks.setAllowQuic(quic)
             socks.setDnsCache(dnsCache)
-            HevTunnel.start(cacheDir, tun.fd, HevTunnel.MTU, socks.port(), socks.user, socks.pass)   // same MTU as the interface
-            socks.onStop = Runnable { HevTunnel.stop() }
+            val run = HevTunnel.start(cacheDir, tun.fd, HevTunnel.MTU, socks.port(), socks.user, socks.pass)   // same MTU as the interface
+            socks.onStop = Runnable { HevTunnel.stop(run) }
             socks
         } catch (e: Throwable) {
             android.util.Log.w("AjkVpn", "hev-socks5-tunnel not used: ${e.message}")
             socks?.stop()
-            HevTunnel.stop()
             null
         }
     }

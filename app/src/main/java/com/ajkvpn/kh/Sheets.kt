@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -520,6 +521,20 @@ class SettingsSheet(private val activity: AppCompatActivity, private val onSaved
             }
             showShare()
         }
+        // on / off from outside the app
+        b.tvTile.text = L10n.t(when {
+            Build.VERSION.SDK_INT >= 33 -> "Connect with one tap from the top panel"
+            Build.VERSION.SDK_INT >= 24 -> "Swipe down, tap the pencil, drag AJK VPN up"
+            else -> "Android 7 or newer. Here: use the notification or the widget"
+        })
+        b.btnTile.visibility = if (Build.VERSION.SDK_INT >= 33) View.VISIBLE else View.GONE
+        b.btnTile.setOnClickListener {
+            if (Build.VERSION.SDK_INT >= 33) VpnTile.askToAdd(activity) { ok ->
+                Toast.makeText(activity, L10n.t(if (ok) "Added to the Control Center" else "Not added"), Toast.LENGTH_SHORT).show()
+            }
+        }
+        b.tvNotif.text = L10n.t("Stays in the notifications while the VPN is off")
+        b.swNotif.put(VpnToggle.notifOn(activity), false)
         showWarp()
         showShare()
         b.swShare.onChange = { showShare() }
@@ -555,6 +570,7 @@ class SettingsSheet(private val activity: AppCompatActivity, private val onSaved
             Store.rootMode = b.swRoot.checked
             if (rootWas && !Store.rootMode) Root.off(activity)
             else if (Store.rootMode && Store.resumeId != null && AjkVpnService.instance != null) Root.keep(activity)
+            VpnToggle.setNotif(activity, b.swNotif.checked)
             Store.mux = false
             Store.quic = false
             Store.save()

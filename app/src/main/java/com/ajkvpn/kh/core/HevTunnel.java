@@ -42,7 +42,11 @@ public final class HevTunnel {
      */
     public static final int MTU = 1420;
 
-    public static synchronized void start(File dir, int fd, int mtu, int socksPort, String user, String pass) throws IOException {
+    /** Which start is running. The end of the last connection is cleaned up in the background: it must not stop the engine of the next one. */
+    private static int run;
+
+    /** Returns the number {@link #stop} wants. */
+    public static synchronized int start(File dir, int fd, int mtu, int socksPort, String user, String pass) throws IOException {
         if (!available()) throw new IOException("hev-socks5-tunnel not loaded: " + loadError);
         if (TProxyIsRunning()) TProxyStopService();
         String yml =
@@ -71,14 +75,17 @@ public final class HevTunnel {
         try (FileOutputStream o = new FileOutputStream(f)) {
             o.write(yml.getBytes(StandardCharsets.UTF_8));
         }
+        int me = ++run;
         if (!TProxyStartService(f.getAbsolutePath(), fd)) throw new IOException("hev-socks5-tunnel did not start");
         // the engine runs on its own thread: a bad config ends it at once
         try { Thread.sleep(150); } catch (InterruptedException ignored) { }
         if (!TProxyIsRunning()) throw new IOException("hev-socks5-tunnel stopped right after start");
+        return me;
     }
 
-    public static synchronized void stop() {
-        if (available()) TProxyStopService();
+    /** Ends the engine of that {@link #start}; does nothing when a newer one is running. */
+    public static synchronized void stop(int which) {
+        if (which == run && available()) TProxyStopService();
     }
 
     /** {tx packets, tx bytes, rx packets, rx bytes} of the VPN interface, or null. */

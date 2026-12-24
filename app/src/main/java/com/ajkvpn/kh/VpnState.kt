@@ -24,6 +24,7 @@ object VpnState {
     val listeners = CopyOnWriteArrayList<() -> Unit>()
 
     fun set(s: Status, err: String? = null) {
+        val was = status
         status = s
         error = ErrText.clean(err)          // toasts / status line never show the server host, domain or IP
         if (s == Status.CONNECTING) { stage = 1; percent = 0; kbps = 0 }
@@ -31,6 +32,7 @@ object VpnState {
         if (s == Status.CONNECTED) connectedAt = System.currentTimeMillis()
         if (s == Status.IDLE || s == Status.ERROR) { upBytes = 0; downBytes = 0 }
         changed()
+        if (s != was) VpnToggle.refresh(App.ctx)          // widget and "Connect" notification
     }
 
     fun changed() {

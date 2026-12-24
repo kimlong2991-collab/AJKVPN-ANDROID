@@ -31,6 +31,25 @@ object KhmerStrings {
             "គ្មាន App សម្រាប់ជ្រើសរូបភាព",
         "Remove" to
             "ដកចេញ",
+        // on / off from outside the app
+        "Control Center button" to
+            "ប៊ូតុងក្នុង Control Center",
+        "Connect with one tap from the top panel" to
+            "ចុចម្ដងតភ្ជាប់ភ្លាម ពីផ្ទាំងខាងលើ",
+        "Swipe down, tap the pencil, drag AJK VPN up" to
+            "អូសចុះក្រោម ចុចរូបខ្មៅដៃ រួចអូស AJK VPN ឡើងលើ",
+        "Android 7 or newer. Here: use the notification or the widget" to
+            "ត្រូវការ Android 7 ឡើងទៅ។ ទូរស័ព្ទនេះប្រើការជូនដំណឹង ឬ Widget",
+        "Added to the Control Center" to
+            "បានបន្ថែមទៅ Control Center",
+        "Not added" to
+            "មិនបានបន្ថែមទេ",
+        "Connect button in notifications" to
+            "ប៊ូតុងតភ្ជាប់ក្នុងការជូនដំណឹង",
+        "Stays in the notifications while the VPN is off" to
+            "បង្ហាញពេល VPN បិទ",
+        "Connect button" to
+            "ប៊ូតុងតភ្ជាប់",
         // main screen
         "Fast · Clean · Private" to
             "លឿន · ស្អាត · ឯកជន",
