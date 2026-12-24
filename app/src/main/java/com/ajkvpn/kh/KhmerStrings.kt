@@ -379,6 +379,16 @@ object KhmerStrings {
             "ធម្មតា ស្ថិរសម្រាប់ Internet ល្អ",
         "BBR v2 / v3 need a server kernel that has them; otherwise the server uses BBR." to
             "BBR v2 / v3 ត្រូវការ kernel Server ដែលមាន បើមិនមាន Server ប្រើ BBR",
+        "Smart connect" to
+            "តភ្ជាប់ឆ្លាតវៃ",
+        "On · connects to the fastest working server, changes it when it stops" to
+            "បើក · តភ្ជាប់ Server ដែលដើរ និងលឿនជាងគេ ប្ដូរស្វ័យប្រវត្តិពេល Server ឈប់ដើរ",
+        "Off · connects to the server you select" to
+            "បិទ · តភ្ជាប់ Server ដែលអ្នកជ្រើសរើស",
+        "Finding the fastest server…" to
+            "កំពុងរក Server លឿនជាងគេ…",
+        "No working server found" to
+            "រកមិនឃើញ Server ដែលដើរ",
         "Instant repeat lookups, lower ping" to
             "បើក Website លឿន ping ទាប",
         "Faster connect, auto-recovery after network change" to

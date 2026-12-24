@@ -61,7 +61,7 @@ object VpnToggle {
                 granted(ctx, false)
                 return false
             }
-            AjkVpnService.start(ctx, id)
+            AjkVpnService.start(ctx, id, pick = true)
             true
         } catch (e: Exception) {                         // Android 12+ refused a start from the background
             false

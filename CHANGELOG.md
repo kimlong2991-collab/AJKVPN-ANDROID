@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.32 – Smart connect
+* versionCode 53, versionName 1.4.32.
+* Settings > Smart connect (off until turned on). "Connect" (app, tile, widget, notification, Always-on VPN) tests the servers, 12 at
+  a time, and takes the fastest one that works. DNS / DNS2 / VDNS servers only when nothing else works.
+* The test is a web request through the server (`core/SmartPick.kt`), so a V2RAY server with an ended account does not pass.
+* A server that stops working is replaced by the next fastest: when connecting fails, or while connected after 8 s without any
+  answer (checked first; the VPN stays up while the others are tested, and stays when the phone itself has no internet).
+* Tapping a server while connected still switches to exactly that one.
+
 ## 1.4.31 – Control Center button, one-tap fast connect
 * versionCode 52, versionName 1.4.31.
 * Control Center / Quick Settings tile (Android 7+): tap = connect, tap again = disconnect, shows the server. Settings > Control

@@ -464,6 +464,13 @@ class SettingsSheet(private val activity: AppCompatActivity, private val onSaved
             m.show(ccSel) { i -> ccSel = i; showCc() }
         }
         b.swDnscache.put(Store.dnsCache, false)
+        // Smart connect: off on a new install
+        fun showSmart(on: Boolean) {
+            b.tvSmart.text = L10n.t(if (on) "On · connects to the fastest working server, changes it when it stops" else "Off · connects to the server you select")
+        }
+        b.swSmart.put(Store.smartConnect, false)
+        showSmart(Store.smartConnect)
+        b.swSmart.onChange = { showSmart(it) }
         // Cloudflare WARP and hotspot sharing (used from the next connect)
         val warpNames = listOf("Off", "WARP", "usque")
         val warpSubs = listOf(
@@ -563,6 +570,7 @@ class SettingsSheet(private val activity: AppCompatActivity, private val onSaved
             Store.bypassLan = b.swLan.checked
             Store.congestion = ccValues[ccSel]
             Store.dnsCache = b.swDnscache.checked
+            Store.smartConnect = b.swSmart.checked
             Store.warp = warpSel > 0
             Store.warpUsque = warpSel == 2
             Store.shareHotspot = b.swShare.checked

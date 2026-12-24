@@ -50,7 +50,7 @@ class VpnTile : TileService() {
         val st = VpnState.status
         val name = if (Store.isLoaded) Store.find(if (VpnToggle.isOn) VpnState.serverId else Store.selectedId)?.profile?.name.orEmpty() else ""
         val sub = when (st) {
-            Status.CONNECTING -> L10n.t(getString(R.string.st_connecting))
+            Status.CONNECTING -> L10n.t(if (VpnState.picking) "Finding the fastest server…" else getString(R.string.st_connecting))
             Status.CONNECTED -> name.ifEmpty { L10n.t(getString(R.string.st_connected)) }
             else -> name.ifEmpty { L10n.t(getString(R.string.st_idle)) }
         }

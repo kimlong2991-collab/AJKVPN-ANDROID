@@ -25,6 +25,7 @@ import com.ajkvpn.kh.core.RustPlane
 import com.ajkvpn.kh.core.LocalSocks
 import com.ajkvpn.kh.core.HevTunnel
 import com.ajkvpn.kh.core.ShareProxy
+import com.ajkvpn.kh.core.SmartPick
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
@@ -48,11 +49,14 @@ class AjkVpnService : VpnService() {
         /** Sent by the root keeper after the phone killed the app while the VPN was on. */
         const val ACTION_RESUME = "com.ajkvpn.kh.RESUME"
         const val EXTRA_ID = "server_id"
+        private const val EXTRA_PICK = "smart_pick"
+        private const val BAD_MS = 5 * 60_000L
         private const val CHANNEL = "vpn_status"
         private const val NOTIF_ID = 1
 
-        fun start(ctx: Context, serverId: String) {
-            val i = Intent(ctx, AjkVpnService::class.java).setAction(ACTION_START).putExtra(EXTRA_ID, serverId)
+        /** [pick]: the "Connect" button, so Smart connect (when on) may choose another server. A tapped server is taken as it is. */
+        fun start(ctx: Context, serverId: String, pick: Boolean = false) {
+            val i = Intent(ctx, AjkVpnService::class.java).setAction(ACTION_START).putExtra(EXTRA_ID, serverId).putExtra(EXTRA_PICK, pick)
             ContextCompat.startForegroundService(ctx, i)
         }
 
@@ -165,13 +169,18 @@ class AjkVpnService : VpnService() {
                     if (stallSince == 0L) {
                         stallSince = now
                         upAtStall = lastUp
-                    } else if (now - stallSince >= 15_000 && up - upAtStall in 4 * 1024..64 * 1024) {
+                    } else if (if (Store.smartConnect) now - stallSince >= 8_000 && up - upAtStall >= 2 * 1024
+                               else now - stallSince >= 15_000 && up - upAtStall in 4 * 1024..64 * 1024) {
                         // only retries trickle out (lookups, connection attempts); a real upload moves far more
                         stallSince = 0L
                         // one app calling a dead address looked the same and cut every game and call of the phone
                         val c = client ?: continue
-                        val ok = try { c.probe("1.1.1.1", 443, 5000); true } catch (e: Exception) { false }
-                        if (!ok && watchdog === me && running) networkChanged(true)
+                        val ok = works(c)
+                        if (!ok && watchdog === me && running) {
+                            val my = synchronized(lock) { session }
+                            networkChanged(true)
+                            if (Store.smartConnect && System.currentTimeMillis() > quietUntil) replaceDead(my, c)
+                        }
                     }
                 } else if (down != lastDown) {
                     stallSince = 0L
@@ -298,7 +307,8 @@ class AjkVpnService : VpnService() {
                     teardown(Status.ERROR, "Server not found")
                     return START_NOT_STICKY
                 }
-                begin(entry)
+                bad.clear()
+                if (intent?.getBooleanExtra(EXTRA_PICK, false) != true || !pick()) begin(entry)
             }
             VpnService.SERVICE_INTERFACE -> {
                 // Started by Android itself (Settings > VPN > Always-on VPN / "Block connections without VPN").
@@ -310,7 +320,8 @@ class AjkVpnService : VpnService() {
                 }
                 showForeground(buildNotification(L10n.t(getString(R.string.st_connecting))))
                 if (!guardsPass()) return START_NOT_STICKY
-                begin(entry)
+                bad.clear()
+                if (!pick()) begin(entry)
             }
             // The app was killed while the VPN was on (cleared from recents, low memory) and Android (no intent) or the
             // root keeper started the service again: carry on with the same server.
@@ -358,6 +369,107 @@ class AjkVpnService : VpnService() {
         return true
     }
 
+    // ------------------------------------------------------------------ Smart connect
+    /** Servers that failed, and when: not tried again for a while. Main thread. */
+    private val bad = HashMap<String, Long>()
+    @Volatile private var quietUntil = 0L
+
+    /** What Smart connect may use, best guess first: the selected one, then by the last known ping. Main thread. */
+    private fun candidates(): List<SmartPick.Item> {
+        val now = System.currentTimeMillis()
+        bad.values.removeAll { now - it > BAD_MS }
+        return Store.servers.filter { e ->
+            val p = e.profile
+            !p.notice && !p.isExpired() && Store.allowedHere(p) && !bad.containsKey(e.id)
+        }.sortedWith(compareBy({ SmartPick.isSlow(it.profile) }, { it.id != Store.selectedId }, {
+            when {
+                it.pingMs >= 0 -> it.pingMs
+                it.pingMs == ServerEntry.PING_FAILED -> Int.MAX_VALUE
+                else -> 1_000_000
+            }
+        })).map { e ->
+            val p = e.profile.copy()
+            SmartPick.Item(e.id, SmartPick.isSlow(p)) { SmartPick.measure(p) }
+        }
+    }
+
+    /** Tests the servers and connects to the fastest that works. False = switched off, or nothing to choose from. Main thread. */
+    private fun pick(): Boolean {
+        if (!Store.smartConnect) return false
+        val list = candidates()
+        if (list.isEmpty()) return false
+        val my: Int
+        synchronized(lock) {
+            closeResources()
+            my = ++session
+            running = true
+            retries = 0
+        }
+        VpnState.serverId = Store.selectedId
+        VpnState.warp = false
+        VpnState.picking = true
+        VpnState.set(Status.CONNECTING)
+        showForeground(buildNotification(L10n.t("Finding the fastest server…")))
+        Thread({
+            val r = SmartPick.best(list) { alive(my) }
+            main.post {
+                if (!alive(my)) return@post
+                val e = Store.find(r?.id)
+                if (e == null) teardown(Status.ERROR, "No working server found") else take(e)
+            }
+        }, "ajk-pick").apply { isDaemon = true }.start()
+        return true
+    }
+
+    private fun take(e: ServerEntry) {
+        Store.selectedId = e.id
+        Store.save()
+        begin(e)
+    }
+
+    /** This server does not work. Smart connect goes on with another one; else the VPN ends with the reason. Main thread. */
+    private fun serverFailed(id: String?, reason: String) {
+        if (id != null) bad[id] = System.currentTimeMillis()
+        if (!pick()) teardown(Status.ERROR, reason)
+    }
+
+    @Volatile private var current: Profile? = null       // the server of this session
+
+    /** Does the server answer now? With Smart connect the real test: a V2RAY server never says that the account has ended. */
+    private fun works(c: AjkClient): Boolean = try {
+        val p = current
+        if (Store.smartConnect && p != null) SmartPick.measure(p) else c.probe("1.1.1.1", 443, 5000)
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * While connected (watchdog thread): the server stopped answering and new connections did not help. The others are tested with the
+     * VPN still up. Nothing changes when none answers (then it is the phone's own internet) or when this one answers again.
+     */
+    private fun replaceDead(my: Int, c: AjkClient) {
+        try { Thread.sleep(3000) } catch (e: InterruptedException) { return }
+        if (!alive(my) || localIpv4().isEmpty()) return
+        if (works(c) || !alive(my)) return
+        val box = java.util.concurrent.LinkedBlockingQueue<List<SmartPick.Item>>()
+        main.post { box.add(candidates()) }
+        val list = try { box.take() } catch (e: InterruptedException) { return }
+        val r = SmartPick.best(list) { alive(my) }
+        if (r == null) {                                 // the phone's internet: do not test them all again at once
+            quietUntil = System.currentTimeMillis() + 60_000
+            return
+        }
+        main.post {
+            val now = VpnState.serverId
+            val e = Store.find(r.id)
+            if (alive(my) && e != null && r.id != now) {
+                if (now != null) bad[now] = System.currentTimeMillis()
+                take(e)
+            }
+        }
+    }
+
     private fun begin(entry: ServerEntry, tries: Int = 0) {
         val my: Int
         synchronized(lock) {
@@ -372,8 +484,10 @@ class AjkVpnService : VpnService() {
         serverName = entry.profile.name
         VpnState.serverId = entry.id
         VpnState.warp = Store.warp
+        VpnState.picking = false
         VpnState.set(Status.CONNECTING)
         val profile = entry.profile.copy()
+        current = profile
         val dns = Store.dnsServers()                     // empty when the DNS switch is off
         val lan = Store.bypassLan
         val cc = Store.congestion
@@ -414,7 +528,7 @@ class AjkVpnService : VpnService() {
                 if (alive(my)) runVpn(my, profile, dns, bypassLan, cc, dnsCache, tune)
                 return
             }
-            if (alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, hide(profile, friendly(e))) }
+            if (alive(my)) main.post { if (alive(my)) serverFailed(VpnState.serverId, hide(profile, friendly(e))) }
             return
         }
         if (!alive(my)) return
@@ -543,7 +657,7 @@ class AjkVpnService : VpnService() {
                 try { Thread.sleep(500L * (i + 1)) } catch (e: InterruptedException) { return@Thread }
             }
             val e = why ?: return@Thread
-            main.post { if (alive(my)) teardown(Status.ERROR, hide(profile, friendly(e))) }
+            main.post { if (alive(my)) serverFailed(VpnState.serverId, hide(profile, friendly(e))) }
         }, "ajk-verify").apply { isDaemon = true }.start()
     }
 

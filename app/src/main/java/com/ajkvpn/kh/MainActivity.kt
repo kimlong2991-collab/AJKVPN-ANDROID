@@ -593,7 +593,7 @@ open class MainActivity : AppCompatActivity() {
 
     private fun startSelected() {
         val s = Store.selected() ?: return
-        AjkVpnService.start(this, s.id)
+        AjkVpnService.start(this, s.id, pick = true)
     }
 
     private fun onServerClicked(id: String) {
@@ -678,7 +678,7 @@ open class MainActivity : AppCompatActivity() {
             }
             Status.CONNECTING -> {
                 b.tvSub.text = L10n.t(getString(R.string.st_connecting))
-                b.tvCmeta.text = L10n.t(when (VpnState.stage) { 2 -> "Connecting to Cloudflare…"; 3 -> "Waiting for internet…"; else -> "Handshaking with server" })
+                b.tvCmeta.text = L10n.t(if (VpnState.picking) "Finding the fastest server…" else when (VpnState.stage) { 2 -> "Connecting to Cloudflare…"; 3 -> "Waiting for internet…"; else -> "Handshaking with server" })
             }
             Status.CONNECTED -> updateStats()
             Status.ERROR -> {

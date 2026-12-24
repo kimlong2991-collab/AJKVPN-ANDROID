@@ -14,6 +14,8 @@ object VpnState {
     /** This connection goes through Cloudflare WARP, and how far it is: 1 = to the server, 2 = to Cloudflare, 3 = waiting for internet, 4 = connected. */
     @Volatile var warp: Boolean = false
     @Volatile var stage: Int = 1
+    /** Smart connect is still looking for the fastest working server (status CONNECTING). */
+    @Volatile var picking: Boolean = false
     @Volatile var percent: Int = 0          // stage 3: download speed on the way to "good"
     @Volatile var kbps: Int = 0
     @Volatile var connectedAt: Long = 0L
@@ -27,6 +29,7 @@ object VpnState {
         val was = status
         status = s
         error = ErrText.clean(err)          // toasts / status line never show the server host, domain or IP
+        if (s != Status.CONNECTING) picking = false
         if (s == Status.CONNECTING) { stage = 1; percent = 0; kbps = 0 }
         if (s == Status.CONNECTED) stage = 4
         if (s == Status.CONNECTED) connectedAt = System.currentTimeMillis()

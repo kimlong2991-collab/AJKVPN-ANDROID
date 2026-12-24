@@ -53,6 +53,7 @@ object Store {
     private const val KEY_SHARE = "share_hotspot"
     private const val KEY_CC = "congestion"
     private const val KEY_DNSCACHE = "dns_cache"
+    private const val KEY_SMART = "smart_connect"
     private const val KEY_MUX = "mux"
     private const val KEY_MUXN = "mux_sessions"
     private const val KEY_QUIC = "quic"
@@ -135,6 +136,8 @@ object Store {
     /** TCP congestion control requested from the server: 0 = server default, 1 = BBR, 2 = CUBIC, 3 = BBR v2, 4 = BBR v3. */
     var congestion: Int = CC_BBR3
     var dnsCache: Boolean = true
+    /** Smart connect: "Connect" tests the servers and takes the fastest one that works; a server that stops working is replaced. */
+    var smartConnect: Boolean = false
     /** AJK-MUX (XTCP / XUDP): app connections share a few warm tunnels. Old servers are detected and get the old way. */
     var mux: Boolean = true
     /** Parallel mux tunnels: 2, 4 or 8. */
@@ -188,6 +191,7 @@ object Store {
         rootMode = prefs.getBoolean("root_mode", false)
         congestion = prefs.getInt(KEY_CC, CC_BBR3).let { if (it in 0..4) it else CC_BBR3 }
         dnsCache = prefs.getBoolean(KEY_DNSCACHE, true)
+        smartConnect = prefs.getBoolean(KEY_SMART, false)        // off until the user turns it on
         mux = prefs.getBoolean(KEY_MUX, true)
         muxSessions = prefs.getInt(KEY_MUXN, 4).let { if (it == 2 || it == 4 || it == 8) it else 4 }
         quic = prefs.getBoolean(KEY_QUIC, false)
@@ -318,6 +322,7 @@ object Store {
             .putBoolean("root_mode", rootMode)
             .putInt(KEY_CC, congestion)
             .putBoolean(KEY_DNSCACHE, dnsCache)
+            .putBoolean(KEY_SMART, smartConnect)
             .putBoolean(KEY_MUX, mux)
             .putInt(KEY_MUXN, muxSessions)
             .putBoolean(KEY_QUIC, quic)
