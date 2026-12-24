@@ -424,7 +424,7 @@ class AjkVpnService : VpnService() {
         // the network, which Facebook / TikTok need before they stop saying "no internet".
         val dnsUse = if (dns.isNotEmpty()) dns else vpsDns(profile)
         val tun = try {
-            establishTun(dnsUse, bypassLan, if (HevTunnel.available()) HevTunnel.MTU else 1500)   // built-in engines cap TCP at 1460 either way
+            establishTun(dnsUse, bypassLan, HevTunnel.MTU)   // the built-in engines use the same
         } catch (e: Exception) {
             if (alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, "Could not create VPN interface: ${e.message}") }
             return
@@ -521,7 +521,7 @@ class AjkVpnService : VpnService() {
      * "Share VPN over hotspot". Root mode: guests are routed into the VPN interface and set nothing. Else (or when root is
      * refused): a proxy on the hotspot's address. The VPN works without either.
      */
-    private fun startShare(my: Int, client: AjkClient, dns: List<String>, address: String = TUN_IP, mtu: Int = 1500) {
+    private fun startShare(my: Int, client: AjkClient, dns: List<String>, address: String = TUN_IP, mtu: Int = HevTunnel.MTU) {
         if (!Store.shareHotspot) return
         if (Store.rootMode) {
             val r = RootHotspot(this, address, mtu, dns.firstOrNull { IPV4.matches(it) } ?: VDNS) { startProxy(my, client) }
@@ -727,7 +727,7 @@ class AjkVpnService : VpnService() {
         } catch (e: Exception) { emptyList() }
     }
 
-    private fun establishTun(dns: List<String>, bypassLan: Boolean, mtu: Int = 1500, address: String = TUN_IP): ParcelFileDescriptor? {
+    private fun establishTun(dns: List<String>, bypassLan: Boolean, mtu: Int = HevTunnel.MTU, address: String = TUN_IP): ParcelFileDescriptor? {
         for (blockV6 in listOf(true, false)) {
             try {
                 val b = Builder()

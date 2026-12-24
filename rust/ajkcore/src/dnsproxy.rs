@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 
 const KEEPALIVE_MS: i64 = 25000;
 const MAX_TRIES: u32 = 3;
-const MAX_REPLY: usize = 1400;
+const MAX_REPLY: usize = 1392; // MTU 1420 - IP / UDP headers
 const MAX_ENTRIES: usize = 1500;
 const MIN_TTL: i64 = 20;
 const MAX_TTL: i64 = 1800;

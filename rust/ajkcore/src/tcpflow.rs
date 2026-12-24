@@ -14,7 +14,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-const OUR_MSS: usize = 1460; // TUN MTU is 1500
+const OUR_MSS: usize = 1380; // TUN MTU is 1420
 const SND_INIT: usize = 16 * 1024; // ring starts small and grows on demand
 // Download buffer: every flow may always hold SND_MIN; a busy download grows to SND_MAX while all flows together hold
 // less than SND_BUDGET. Bytes in flight to the app are bounded by this buffer, so 256 KB capped one download at

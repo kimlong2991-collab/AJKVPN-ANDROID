@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.30 – MTU 1420
+* versionCode 51, versionName 1.4.30.
+* VPN interface MTU 1500 -> 1420 for every engine (hev, Rust, Java) and the root hotspot; TCP segments 1460 -> 1380, DNS
+  answers over UDP up to 1392 bytes. WARP keeps 1280.
+
 ## 1.4.29 – faster and steadier for every server type, game UDP
 * versionCode 50, versionName 1.4.29.
 * DNS with the hev engine: every lookup opened a tunnel of its own (4-5 round trips) and the "DNS cache" setting did nothing.

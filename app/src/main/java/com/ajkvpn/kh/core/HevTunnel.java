@@ -36,11 +36,11 @@ public final class HevTunnel {
      * TCP buffer 256 KB per direction (the 64 KB default capped one download); UDP through SOCKS5 UDP ASSOCIATE.
      */
     /**
-     * Interface MTU with hev. 1500 like every V2Ray app: 8500 gave fewer packets per MB, but some phones / ROMs drop or never
+     * Interface MTU (every engine; WARP has its own). 1420; TcpFlow.OUR_MSS (both cores) and DnsProxy.MAX_REPLY fit it. 8500 gave fewer packets per MB, but some phones / ROMs drop or never
      * deliver packets above the normal size on a VPN interface, so the VPN showed "connected", pings worked (small packets)
      * and downloads stayed at 0.
      */
-    public static final int MTU = 1500;
+    public static final int MTU = 1420;
 
     public static synchronized void start(File dir, int fd, int mtu, int socksPort, String user, String pass) throws IOException {
         if (!available()) throw new IOException("hev-socks5-tunnel not loaded: " + loadError);

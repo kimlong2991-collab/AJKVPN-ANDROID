@@ -41,7 +41,7 @@ class TcpFlow(
 ) {
     private companion object {
         val RND = SecureRandom()
-        const val OUR_MSS = 1460                         // TUN MTU is 1500
+        const val OUR_MSS = 1380                         // TUN MTU is 1420
         const val SND_INIT = 16 * 1024                   // ring buffer starts small and grows on demand
         // Download buffer = bytes in flight to the app: 128 KB capped one download at 128 KB per round trip through
         // the TUN. A busy download may now hold 1 MB while all flows together stay under RingBuf.BUDGET (16 MB).

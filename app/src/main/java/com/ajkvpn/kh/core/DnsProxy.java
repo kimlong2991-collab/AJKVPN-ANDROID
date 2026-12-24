@@ -57,7 +57,7 @@ final class DnsProxy {
         b.write(0); b.write(0); b.write(1); b.write(0); b.write(1);
         return b.toByteArray();
     }
-    private static final int MAX_REPLY = 1400;
+    private static final int MAX_REPLY = 1392;       // MTU 1420 - IP / UDP headers
 
     private static final int MAX_ENTRIES = 1500;
     private static final long MIN_TTL_S = 20, MAX_TTL_S = 1800;
