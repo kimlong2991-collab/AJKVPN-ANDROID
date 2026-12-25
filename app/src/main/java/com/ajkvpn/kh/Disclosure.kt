@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -54,23 +55,37 @@ private fun sheetButton(ctx: Context, parent: LinearLayout, label: String, tag: 
 /**
  * Prominent disclosure + consent, shown once before the first VPN connection (and again only if
  * [Store.CONSENT_VERSION] is raised because the disclosure changed in a material way).
- * Nothing is connected until the user taps "I agree and continue". Closing the sheet (✕ / Decline) = no consent.
+ * Short on purpose: what is used, sent and seen fits on the screen together with the two buttons; "View all" opens the full text
+ * in the same place. The buttons stay below the text, only the text scrolls. Nothing is connected until the user taps "I agree".
+ * Closing the sheet (✕ / Back) = no consent.
  */
 class DisclosureSheet(private val activity: AppCompatActivity, private val onAccept: () -> Unit) {
     fun show() {
         val ctx = activity
         val root = LinearLayout(ctx)
         root.orientation = LinearLayout.VERTICAL
-        root.setPadding(ctx.dpi(18), ctx.dpi(20), ctx.dpi(18), ctx.dpi(22))
+        root.setPadding(ctx.dpi(18), ctx.dpi(20), ctx.dpi(18), ctx.dpi(18))
 
         val title = TextView(ctx)
         title.text = L10n.t("Before you connect"); title.textSize = 19f; title.typeface = Typeface.DEFAULT_BOLD; title.tag = "tx"
         root.addView(title, dlp().apply { marginEnd = ctx.dpi(40) })
-        val sub = TextView(ctx)
-        sub.text = L10n.t("Please read how AJK VPN uses your connection."); sub.textSize = 13f; sub.tag = "mut"
-        root.addView(sub, dlp().apply { topMargin = ctx.dpi(2) })
 
-        addSections(ctx, root, listOf(
+        val short = LinearLayout(ctx)
+        short.orientation = LinearLayout.VERTICAL
+        for (line in listOf(
+            "• AJK VPN uses Android's VPN service to send the internet traffic of all your apps to the server you choose.",
+            "• That server's operator can see the addresses you open, your DNS lookups and your IP. It also gets your device ID and device name.",
+            "• No ads, no tracking, no logs uploaded.")) {
+            val tv = TextView(ctx)
+            tv.text = L10n.t(line); tv.textSize = 14f; tv.tag = "mut"
+            tv.setLineSpacing(0f, 1.15f)
+            short.addView(tv, dlp().apply { topMargin = ctx.dpi(8) })
+        }
+
+        val full = LinearLayout(ctx)
+        full.orientation = LinearLayout.VERTICAL
+        full.visibility = View.GONE
+        addSections(ctx, full, listOf(
             "Why AJK VPN needs the VPN permission" to
                 "AJK VPN is a VPN app. To protect and route your connection it uses Android's VPN service, which lets the app " +
                 "create a device-wide network tunnel. Android will show its own VPN permission prompt next.",
@@ -99,18 +114,31 @@ class DisclosureSheet(private val activity: AppCompatActivity, private val onAcc
         link.paintFlags = link.paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
         link.setPadding(0, ctx.dpi(12), 0, ctx.dpi(6)); link.isClickable = true; link.isFocusable = true
         link.setOnClickListener { openUrlSafely(ctx, BuildConfig.PRIVACY_URL) }
-        root.addView(link, dlp())
+        full.addView(link, dlp())
+
+        val texts = LinearLayout(ctx)
+        texts.orientation = LinearLayout.VERTICAL
+        texts.addView(short, dlp())
+        texts.addView(full, dlp())
+        val sv = ScrollView(ctx)
+        sv.addView(texts)
+        // Weight 1 with wrap_content: as high as the text, and when the screen is too small only the text gets less room, never the buttons.
+        root.addView(sv, dlp().apply { weight = 1f })
 
         val btns = LinearLayout(ctx)
         btns.orientation = LinearLayout.HORIZONTAL
-        val decline = sheetButton(ctx, btns, L10n.t("Decline"), "ghost", true)
-        val agree = sheetButton(ctx, btns, L10n.t("I agree and continue"), "btn", false, 1.4f)
-        root.addView(btns, dlp().apply { topMargin = ctx.dpi(14) })
+        val all = sheetButton(ctx, btns, L10n.t("View all"), "ghost", true)
+        val agree = sheetButton(ctx, btns, L10n.t("I agree"), "btn", false, 1.4f)
+        root.addView(btns, dlp().apply { topMargin = ctx.dpi(16) })
 
-        val sv = ScrollView(ctx)
-        sv.addView(root)
-        val sheet = ThemedSheet(activity, sv)
-        decline.setOnClickListener { sheet.dismiss() }
+        val sheet = ThemedSheet(activity, root)
+        all.setOnClickListener {
+            val open = full.visibility != View.VISIBLE
+            full.visibility = if (open) View.VISIBLE else View.GONE
+            short.visibility = if (open) View.GONE else View.VISIBLE
+            all.text = L10n.t(if (open) "Show less" else "View all")
+            sv.scrollTo(0, 0)
+        }
         agree.setOnClickListener {
             sheet.dismiss()
             onAccept()

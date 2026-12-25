@@ -561,8 +561,12 @@ object KhmerStrings {
         // disclosure
         "Before you connect" to
             "មុនពេលអ្នកតភ្ជាប់",
-        "Please read how AJK VPN uses your connection." to
-            "សូមអានអំពីរបៀបដែល AJK VPN ប្រើប្រាស់ការតភ្ជាប់របស់អ្នក។",
+        "• AJK VPN uses Android's VPN service to send the internet traffic of all your apps to the server you choose." to
+            "• AJK VPN ប្រើសេវា VPN របស់ Android ដើម្បីបញ្ជូនអ៊ីនធឺណិតនៃ App ទាំងអស់ ទៅ Server ដែលអ្នកជ្រើស។",
+        "• That server's operator can see the addresses you open, your DNS lookups and your IP. It also gets your device ID and device name." to
+            "• អ្នកគ្រប់គ្រង Server អាចឃើញអាសយដ្ឋានដែលអ្នកបើក DNS និង IP របស់អ្នក ហើយទទួលបានលេខសម្គាល់ និងឈ្មោះឧបករណ៍។",
+        "• No ads, no tracking, no logs uploaded." to
+            "• គ្មានពាណិជ្ជកម្ម គ្មានការតាមដាន មិនបញ្ជូន Log។",
         "Why AJK VPN needs the VPN permission" to
             "ហេតុអ្វី AJK VPN ត្រូវការការអនុញ្ញាត VPN",
         "AJK VPN is a VPN app. To protect and route your connection it uses Android's VPN service, which lets the app create a device-wide network tunnel. Android will show its own VPN permission prompt next." to
@@ -585,10 +589,12 @@ object KhmerStrings {
             "ចុចប៊ូតុងថាមពលក្នុង App ឬចុច «ផ្ដាច់» ក្នុងការជូនដំណឹង VPN ឬបិទ VPN ក្នុង Settings > Network & internet > VPN របស់ Android។ អ្នកក៏អាចអានគោលការណ៍ឯកជនភាពពេញលេញបានគ្រប់ពេលនៅ ម៉ឺនុយ > អំពី App។",
         "Read the full Privacy Policy" to
             "អានគោលការណ៍ឯកជនភាពពេញលេញ",
-        "Decline" to
-            "មិនយល់ព្រម",
-        "I agree and continue" to
-            "យល់ព្រម ហើយបន្ត",
+        "View all" to
+            "មើលទាំងអស់",
+        "Show less" to
+            "បង្ហាញតិច",
+        "I agree" to
+            "យល់ព្រម",
         "What stays on your device" to
             "អ្វីដែលនៅលើឧបករណ៍របស់អ្នក",
         "Your server list, subscriptions, settings and this device's keys. Server secrets, subscription links and the device private key are encrypted with a key in the Android Keystore (Android 6+). Nothing is backed up to the cloud." to

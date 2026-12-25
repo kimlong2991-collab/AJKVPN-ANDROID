@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.3 – short "Before you connect"
+* versionCode 57, versionName 1.5.3.
+* The notice before the first connection shows three short lines, "View all" and "I agree" on one screen, no scrolling. "View all" opens
+  the full text (unchanged) in the same sheet; the buttons stay in view while it scrolls. ✕ or Back = not agreed, nothing connects.
+
 ## 1.5.2 – importing keeps the selected server
 * versionCode 56, versionName 1.5.2.
 * Clipboard, QR, shared link and Add server no longer select the new server: the selected / connected one stays. Only when nothing
