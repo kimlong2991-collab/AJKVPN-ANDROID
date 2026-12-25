@@ -3,14 +3,13 @@
 Android client for the **AJK** protocol (`ajk://` links): full-device VPN, WebSocket / XHTTP / **AJKDNS** / **AJKDNS2** / **VayDNS**
 transports, none / TLS security, optional **HTTP proxy + payload** (WS + None / TLS). Min SDK 21 (Android 5.0) → Android 15.
 
-## Rust core (1.4.0)
+## Engine (1.5.4)
 
-The packet engine is in Rust (`rust/ajkcore`, `libajkcore.so`); WebSocket and XHTTP servers are dialed by Rust too.
-TLS, proxy / payload dials and the other transports stay in Java behind a loopback bridge. Without the library the
-app falls back to the Java engine. See CHANGELOG 1.4.0.
+`rust/ajaktun` (`libajaktun.so`) is the TUN engine: raw IP packets of the VPN interface <-> the app's connections, for every server type.
+If it does not start, `rust/ajkcore` (`libajkcore.so`) is used, then the Java engine. See CHANGELOG 1.5.4 and 1.4.0.
 
 Build:
-* **GitHub Actions**: `.github/workflows/android-build.yml` builds the Rust core for all four ABIs with the NDK, runs
+* **GitHub Actions**: `.github/workflows/android-build.yml` builds both Rust libraries for all four ABIs with the NDK, runs
   the Rust tests, then the APK. Signed release if the secrets `AJK_KEYSTORE_BASE64`, `AJK_KEYSTORE_PASSWORD`,
   `AJK_KEY_ALIAS`, `AJK_KEY_PASSWORD` exist, else a debug APK. Artifact: `AJKVPN-apk`.
 * **PC / Android Studio**: `ANDROID_NDK_HOME=/path/to/ndk tools/build_rust_android.sh`, then build as usual.

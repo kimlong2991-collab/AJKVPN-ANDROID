@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Builds the Rust core (rust/ajkcore) into app/src/main/jniLibs/<abi>/libajkcore.so.
+# Builds the Rust libraries into app/src/main/jniLibs/<abi>/:
+#   libajaktun.so (rust/ajaktun)  the TUN engine: raw IP packets of the VPN interface <-> the app
+#   libajkcore.so (rust/ajkcore)  the older engine, used when the first one does not start
 #
 #   With the Android NDK (CI, a PC):  ANDROID_NDK_HOME=/path/to/ndk tools/build_rust_android.sh
 #       -> arm64-v8a, armeabi-v7a, x86_64, x86   (every phone, tablet, Chromebook and emulator, Android 5.0+)
@@ -9,7 +11,7 @@
 # ABIS="arm64-v8a armeabi-v7a" limits the list.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CRATE="$ROOT/rust/ajkcore"
+CRATES="ajaktun ajkcore"
 OUT="$ROOT/app/src/main/jniLibs"
 API=21                                   # minSdk
 # 16 KB page alignment: required by Android 15+ devices that use 16 KB memory pages
@@ -38,10 +40,12 @@ NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-}}}"
 if [ -z "$NDK" ] && uname -o 2>/dev/null | grep -qi android; then
   # Termux: the host is aarch64-linux-android already
   echo ">> Termux build (arm64-v8a)"
-  (cd "$CRATE" && RUSTFLAGS="$PAGE" cargo build --release)
   mkdir -p "$OUT/arm64-v8a"
-  cp "$CRATE/target/release/libajkcore.so" "$OUT/arm64-v8a/libajkcore.so"
-  ls -l "$OUT"/*/libajkcore.so
+  for c in $CRATES; do
+    (cd "$ROOT/rust/$c" && RUSTFLAGS="$PAGE" cargo build --release)
+    cp "$ROOT/rust/$c/target/release/lib$c.so" "$OUT/arm64-v8a/lib$c.so"
+  done
+  ls -l "$OUT"/*/lib*.so
   exit 0
 fi
 
@@ -58,8 +62,10 @@ for abi in ${ABIS:-arm64-v8a armeabi-v7a x86_64 x86}; do
   export "CARGO_TARGET_${up}_LINKER=$BIN/$(abi_clang "$abi")"
   export "CARGO_TARGET_${up}_RUSTFLAGS=$PAGE"
   echo ">> $abi ($t)"
-  (cd "$CRATE" && cargo build --release --target "$t")
   mkdir -p "$OUT/$abi"
-  cp "$CRATE/target/$t/release/libajkcore.so" "$OUT/$abi/libajkcore.so"
+  for c in $CRATES; do
+    (cd "$ROOT/rust/$c" && cargo build --release --target "$t")
+    cp "$ROOT/rust/$c/target/$t/release/lib$c.so" "$OUT/$abi/lib$c.so"
+  done
 done
-ls -l "$OUT"/*/libajkcore.so
+ls -l "$OUT"/*/lib*.so

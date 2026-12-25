@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.5.4 – own TUN engine: libajaktun.so
+* versionCode 58, versionName 1.5.4.
+* hev-socks5-tunnel is replaced by our own engine in Rust (`rust/ajaktun`, `libajaktun.so`, only the standard library). It takes the raw
+  IP packets of the VPN interface directly: no SOCKS5, no local port, about 60 % fewer threads. Used for all server types.
+* UDP (games, calls) goes as whole datagrams and never waits behind a download. Fragments both ways; ping is answered.
+* TCP: 256 KB buffers, window scaling, SACK. Downloads use packets of up to 16 KB towards the phone's own apps. The first one is a test:
+  a phone that drops it stays at MTU 1420, and hotspot guests always get 1420.
+* After a network change apps get a reset at once and connect again, instead of waiting on a dead connection.
+* If the library does not start, the app uses `libajkcore.so`, then the Java engine, as before.
+* Measured on one Linux computer (whole app core, V2RAY TCP, no real network), old -> new: ping during a download 1.7 -> 0.3 ms, new
+  connection 1.6 -> 1.1 ms, DNS 0.96 -> 0.2 ms, upload 440 -> 520 MB/s, download 820 -> 660 MB/s (both far above any mobile network).
+* Tests: `cd rust/ajaktun && sudo -E env "PATH=$PATH" cargo test --release -- --test-threads=1` (real TUN interface), `RecoveryTest`.
+
 ## 1.5.3 – short "Before you connect"
 * versionCode 57, versionName 1.5.3.
 * The notice before the first connection shows three short lines, "View all" and "I agree" on one screen, no scrolling. "View all" opens

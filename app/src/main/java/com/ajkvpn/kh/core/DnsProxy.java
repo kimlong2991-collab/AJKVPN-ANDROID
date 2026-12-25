@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * unreachable). Identical questions in flight are coalesced into one upstream query.
  */
 final class DnsProxy {
-    /** The engine the lookups come from: {@link NetStack} (built-in) or {@link LocalSocks} (hev-socks5-tunnel). */
+    /** The engine the lookups come from: {@link TunPlane} (libajaktun.so) or {@link NetStack} (built-in). */
     interface Host {
         Upstream upstream();
         void execute(Runnable task);

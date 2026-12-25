@@ -7,7 +7,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 
 /**
- * "Connected but no internet": the phone's side (LocalSocks + AjkClient + NetGuard) against a small VLESS server behind a path that can
+ * "Connected but no internet": the phone's side (TUN interface, libajaktun, TunPlane, AjkClient, NetGuard) against a small VLESS server behind a path that can
  * go silent, swallow or refuse connections, like a phone between Wi-Fi and mobile data. Self-contained, no other server needed.
  */
 public class RecoveryTest {
@@ -66,44 +66,36 @@ public class RecoveryTest {
   static void silence() { for (AtomicBoolean l : links) l.set(false); links.clear(); }
 
   // ---- an app on the phone
-  static Socket app(LocalSocks ls, int port) throws IOException {
-    Socket s = new Socket("127.0.0.1", ls.port()); s.setSoTimeout(1500);
-    ByteArrayOutputStream b = new ByteArrayOutputStream(); byte[] u = ls.user.getBytes(), p = ls.pass.getBytes();
-    b.write(new byte[]{5, 1, 2, 1, (byte) u.length}); b.write(u); b.write(p.length); b.write(p); b.write(new byte[]{5, 1, 0, 1, 1, 1, 1, 1, 0, (byte) port});
-    s.getOutputStream().write(b.toByteArray()); new DataInputStream(s.getInputStream()).readFully(new byte[2 + 2 + 10]);
+  static Socket app(TunPlane ls, int port) throws IOException {
+    Socket s = new Socket(); s.connect(new InetSocketAddress("10.79.0.9", port), 1500); s.setSoTimeout(1500);
     return s;
   }
-  static boolean web(LocalSocks ls) {
+  static boolean web(TunPlane ls) {
     try (Socket s = app(ls, 80)) {
       s.getOutputStream().write("HEAD / HTTP/1.1\r\n\r\n".getBytes());
       return s.getInputStream().read() == 'H';
     } catch (IOException e) { return false; }
   }
-  static long untilWeb(LocalSocks ls, long max) throws Exception {
+  static long untilWeb(TunPlane ls, long max) throws Exception {
     long t0 = System.nanoTime();
     while ((System.nanoTime() - t0) / 1000000 < max) { if (web(ls)) return (System.nanoTime() - t0) / 1000000; Thread.sleep(100); }
     return -1;
   }
   static class Dns implements AutoCloseable {
-    final Socket c; final DatagramSocket d = new DatagramSocket(); final int port;
-    Dns(LocalSocks ls) throws IOException {
-      c = new Socket("127.0.0.1", ls.port()); byte[] u = ls.user.getBytes(), p = ls.pass.getBytes(); ByteArrayOutputStream b = new ByteArrayOutputStream();
-      b.write(new byte[]{5, 1, 2, 1, (byte) u.length}); b.write(u); b.write(p.length); b.write(p); b.write(new byte[]{5, 3, 0, 1, 0, 0, 0, 0, 0, 0});
-      c.getOutputStream().write(b.toByteArray()); byte[] r = new byte[14]; new DataInputStream(c.getInputStream()).readFully(r);
-      port = (r[12] & 255) << 8 | r[13] & 255; d.setSoTimeout(300);
-    }
+    final DatagramSocket d = new DatagramSocket();
+    Dns(TunPlane ls) throws IOException { d.setSoTimeout(300); }
     boolean ask(String name) {
       try {
-        ByteArrayOutputStream b = new ByteArrayOutputStream(); b.write(new byte[]{0, 0, 0, 1, 9, 9, 9, 9, 0, 53, 1, 2, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0});
+        ByteArrayOutputStream b = new ByteArrayOutputStream(); b.write(new byte[]{1, 2, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0});
         b.write(name.length()); b.write(name.getBytes()); b.write(new byte[]{0, 0, 1, 0, 1});
-        byte[] q = b.toByteArray(); d.send(new DatagramPacket(q, q.length, InetAddress.getByName("127.0.0.1"), port));
-        DatagramPacket r = new DatagramPacket(new byte[2000], 2000); d.receive(r); return (r.getData()[13] & 15) == 0;
+        byte[] q = b.toByteArray(); d.send(new DatagramPacket(q, q.length, InetAddress.getByName("10.79.0.53"), 53));
+        DatagramPacket r = new DatagramPacket(new byte[2000], 2000); d.receive(r); return (r.getData()[3] & 15) == 0;
       } catch (IOException e) { return false; }
     }
-    public void close() { quiet(c); d.close(); }
+    public void close() { d.close(); }
   }
   static int n;
-  static long untilDns(LocalSocks ls, long max) throws Exception {
+  static long untilDns(TunPlane ls, long max) throws Exception {
     long t0 = System.nanoTime();
     while ((System.nanoTime() - t0) / 1000000 < max) { try (Dns x = new Dns(ls)) { if (x.ask("name" + n++)) return (System.nanoTime() - t0) / 1000000; } }
     return -1;
@@ -111,7 +103,7 @@ public class RecoveryTest {
 
   static volatile boolean online = true, on = true;
   static final AtomicInteger resets = new AtomicInteger();
-  static NetGuard guard(AjkClient c, LocalSocks ls) {
+  static NetGuard guard(AjkClient c, TunPlane ls) {
     NetGuard g = new NetGuard(new NetGuard.Env() {
       public boolean running() { return on; }
       public long up() { return ls.flowUp(); }
@@ -133,8 +125,10 @@ public class RecoveryTest {
     int port = path(server());
     Profile p = Profile.parse("ajk://11111111-2222-3333-4444-555555555555@127.0.0.1:" + port + "?type=v2ray&proto=vless&net=tcp&security=none");
     AjkClient c = new AjkClient(p);
-    LocalSocks ls = new LocalSocks(c);
-    c.enablePool(true); ls.warmDns(Arrays.asList("9.9.9.9"));
+    int fd = TunDev.open("ajkrec", "10.79.0.1", AjakTun.MTU);
+    if (fd < 0) { System.out.println("needs root and /dev/net/tun"); System.exit(2); }
+    TunPlane ls = new TunPlane(c, fd, "10.79.0.1", AjakTun.MTU, false, true);
+    c.enablePool(true); ls.warmDns(Arrays.asList("10.79.0.53"));
     NetGuard g = guard(c, ls);
     check(SmartPick.check(c), "the check sees a working server");
     check(web(ls) && untilDns(ls, 2000) >= 0, "web and DNS work");
@@ -180,7 +174,7 @@ public class RecoveryTest {
 
     // apps that hang up while the server's side stays open
     for (int i = 0; i < 60; i++) { Socket s = app(ls, 7); s.getOutputStream().write(1); s.close(); }
-    Thread.sleep(1500); int before = Transport.openCount(); Thread.sleep(LocalSocks.LINGER_MS + 14000);
+    Thread.sleep(1500); int before = Transport.openCount(); Thread.sleep(TunPlane.LINGER_MS + 14000);
     check(Transport.openCount() < 12, "60 abandoned connections: " + before + " open, " + Transport.openCount() + " after the limit");
 
     on = false; g.stop(); ls.stop(); c.shutdown();

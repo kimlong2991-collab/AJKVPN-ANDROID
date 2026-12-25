@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.concurrent.Executor;
 
 /**
- * One UDP flow of an app (app port -> one destination) through the server, for {@link LocalSocks}. Made for games and calls:
+ * One UDP flow of an app (app port -> one destination) through the server, for {@link TunPlane}. Made for games and calls:
  * <ul>
  * <li>{@link #offer} never waits. Opening a tunnel or a slow one holds up nobody else's packets.</li>
  * <li>After a stall of the link (mobile loss, Wi-Fi roam) packets that already waited {@link #STALE_MS} are dropped: a game

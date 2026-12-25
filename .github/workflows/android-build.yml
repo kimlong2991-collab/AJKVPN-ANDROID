@@ -51,28 +51,30 @@ jobs:
           path: |
             ~/.cargo/registry
             rust/ajkcore/target
-          key: rust-${{ runner.os }}-${{ hashFiles('rust/ajkcore/**/*.rs', 'rust/ajkcore/Cargo.toml') }}
+            rust/ajaktun/target
+          key: rust-${{ runner.os }}-${{ hashFiles('rust/*/src/**/*.rs', 'rust/*/Cargo.toml') }}
           restore-keys: rust-${{ runner.os }}-
 
       - name: Rust tests (host)
         working-directory: rust/ajkcore
         run: cargo test --release -- --test-threads=2
 
-      - name: Build Rust core for every Android ABI
+      # against the runner's own Linux kernel over a TUN interface, which needs root
+      - name: TUN engine tests (host)
+        working-directory: rust/ajaktun
+        run: |
+          cargo test --release --no-run
+          for t in $(find target/release/deps -maxdepth 1 -type f -perm -u+x \( -name 'tun-*' -o -name 'ajaktun-*' \)); do sudo "$t" --test-threads=1 --nocapture; done
+
+      - name: Build Rust libraries for every Android ABI
         run: |
           NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           echo "NDK: $NDK"
           ANDROID_NDK_HOME="$NDK" bash tools/build_rust_android.sh
-          for f in app/src/main/jniLibs/*/libajkcore.so; do
+          for f in app/src/main/jniLibs/*/lib*.so; do
             # every LOAD segment aligned to 16 KB (Android 15+ 16 KB page devices)
             "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -lW "$f" | awk '/LOAD/ {print FILENAME": align "$NF}' FILENAME="$f"
           done
-
-      # hev-socks5-tunnel (C, lwIP) = the packet engine; the app falls back to its built-in engines without it
-      - name: Build hev-socks5-tunnel for every Android ABI
-        run: |
-          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
-          ANDROID_NDK_HOME="$NDK" bash tools/build_hev_android.sh
 
       - name: Signing key (optional)
         id: sign
@@ -106,8 +108,10 @@ jobs:
           done
           $ok
           find app/build/outputs/apk -name "*.apk" -print
-          # the Rust library must be inside the APK, for every ABI
-          for apk in $(find app/build/outputs/apk -name "*.apk"); do unzip -l "$apk" | grep libajkcore.so; done
+          # both Rust libraries must be inside the APK, for every ABI
+          for apk in $(find app/build/outputs/apk -name "*.apk"); do
+            for l in libajaktun.so libajkcore.so; do [ "$(unzip -l "$apk" | grep -c "$l")" = 4 ] || { echo "$l is missing in $apk"; exit 1; }; done
+          done
 
       - uses: actions/upload-artifact@v4
         with:
@@ -132,6 +136,7 @@ jobs:
           done
           $ok
           AAB=app/build/outputs/bundle/release/app-release.aab
+          unzip -l "$AAB" | grep libajaktun.so
           unzip -l "$AAB" | grep libajkcore.so
           jarsigner -verify "$AAB" | grep "jar verified"
 

@@ -22,9 +22,9 @@ import com.ajkvpn.kh.core.NetStack
 import com.ajkvpn.kh.core.Profile
 import com.ajkvpn.kh.core.Routes
 import com.ajkvpn.kh.core.RustPlane
-import com.ajkvpn.kh.core.LocalSocks
 import com.ajkvpn.kh.core.NetGuard
-import com.ajkvpn.kh.core.HevTunnel
+import com.ajkvpn.kh.core.AjakTun
+import com.ajkvpn.kh.core.TunPlane
 import com.ajkvpn.kh.core.ShareProxy
 import com.ajkvpn.kh.core.SmartPick
 import java.io.FileInputStream
@@ -32,8 +32,8 @@ import java.io.FileOutputStream
 import java.io.IOException
 
 /**
- * Full-device VPN. Android's TUN device feeds a userspace TCP/IP stack: the Rust core ([RustPlane], libajkcore.so)
- * when it loads, else the Java [NetStack]; every flow is carried
+ * Full-device VPN. Android's TUN device feeds our own TUN engine ([TunPlane], libajaktun.so); when it does not load, the older
+ * Rust core ([RustPlane], libajkcore.so), else the Java [NetStack]; every flow is carried
  * through an AJK tunnel (WebSocket, XHTTP or AJKDNS; TLS except on DNS).
  */
 class AjkVpnService : VpnService() {
@@ -519,7 +519,7 @@ class AjkVpnService : VpnService() {
         // the network, which Facebook / TikTok need before they stop saying "no internet".
         val dnsUse = if (dns.isNotEmpty()) dns else vpsDns(profile)
         val tun = try {
-            establishTun(dnsUse, bypassLan, HevTunnel.MTU)   // the built-in engines use the same
+            establishTun(dnsUse, bypassLan, AjakTun.MTU)   // the built-in engines use the same
         } catch (e: Exception) {
             if (alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, "Could not create VPN interface: ${e.message}") }
             return
@@ -529,12 +529,12 @@ class AjkVpnService : VpnService() {
             return
         }
 
-        // hev-socks5-tunnel first (C, lwIP): raw IP packets of the VPN interface -> hev -> local SOCKS5 (LocalSocks,
-        // random login) -> the AJK client, for every server type. Any problem: the built-in engines below.
+        // AjakTun first (libajaktun.so, our own Rust engine): raw IP packets of the VPN interface <-> the AJK client, for every
+        // server type, without SOCKS5 or local ports. Any problem: the built-in engines below.
         val check = if (fast) profile else null
-        val hev = startHev(client, tun, tune.quic, dnsCache)
-        if (hev != null) {
-            runPlane(my, hev, client, tun, dnsUse, check)
+        val plane = startAjakTun(client, tun, tune.quic, dnsCache)
+        if (plane != null) {
+            runPlane(my, plane, client, tun, dnsUse, check)
             return
         }
 
@@ -651,7 +651,7 @@ class AjkVpnService : VpnService() {
      * "Share VPN over hotspot". Root mode: guests are routed into the VPN interface and set nothing. Else (or when root is
      * refused): a proxy on the hotspot's address. The VPN works without either.
      */
-    private fun startShare(my: Int, client: AjkClient, dns: List<String>, address: String = TUN_IP, mtu: Int = HevTunnel.MTU) {
+    private fun startShare(my: Int, client: AjkClient, dns: List<String>, address: String = TUN_IP, mtu: Int = AjakTun.MTU) {
         if (!Store.shareHotspot) return
         if (Store.rootMode) {
             val r = RootHotspot(this, address, mtu, dns.firstOrNull { IPV4.matches(it) } ?: VDNS) { startProxy(my, client) }
@@ -746,29 +746,16 @@ class AjkVpnService : VpnService() {
         if (alive(my)) main.post { if (alive(my)) teardown(Status.IDLE, null) }
     }
 
-    /** hev-socks5-tunnel on the VPN interface (hev does not close it); null = not available / failed to start. */
-    private fun startHev(client: AjkClient, tun: ParcelFileDescriptor, quic: Boolean, dnsCache: Boolean): LocalSocks? {
-        if (!HevTunnel.available()) {
-            android.util.Log.w("AjkVpn", "hev-socks5-tunnel not loaded, built-in engine used: ${HevTunnel.loadError()}")
-            return null
-        }
-        var socks: LocalSocks? = null
-        return try {
-            socks = LocalSocks(client)
-            socks.setAllowQuic(quic)
-            socks.setDnsCache(dnsCache)
-            val run = HevTunnel.start(cacheDir, tun.fd, HevTunnel.MTU, socks.port(), socks.user, socks.pass)   // same MTU as the interface
-            socks.onStop = Runnable { HevTunnel.stop(run) }
-            socks
-        } catch (e: Throwable) {
-            android.util.Log.w("AjkVpn", "hev-socks5-tunnel not used: ${e.message}")
-            socks?.stop()
-            null
-        }
+    /** Our own TUN engine (libajaktun.so) on the VPN interface, on its own copy of the descriptor; null = not available / failed to start. */
+    private fun startAjakTun(client: AjkClient, tun: ParcelFileDescriptor, quic: Boolean, dnsCache: Boolean): TunPlane? = try {
+        TunPlane(client, tun.fd, TUN_IP, AjakTun.MTU, quic, dnsCache)   // same MTU as the interface
+    } catch (e: Throwable) {
+        android.util.Log.w("AjkVpn", "Built-in engine used: ${e.message}")
+        null
     }
 
-    /** hev-socks5-tunnel reads and writes the VPN interface itself; this thread only keeps the session's lifetime. */
-    private fun runPlane(my: Int, p: LocalSocks, client: AjkClient, tun: ParcelFileDescriptor, dns: List<String>, check: Profile?) {
+    /** The engine reads and writes the VPN interface itself; this thread only keeps the session's lifetime. */
+    private fun runPlane(my: Int, p: TunPlane, client: AjkClient, tun: ParcelFileDescriptor, dns: List<String>, check: Profile?) {
         synchronized(lock) {
             if (!alive(my)) {
                 p.stop()
@@ -783,7 +770,7 @@ class AjkVpnService : VpnService() {
         client.enablePool(true)                          // keep ready connections: new flows skip TCP/TLS/WS setup
         registerNetWatch(my)
         if (check != null) verify(my, client, check)
-        startShare(my, client, dns, mtu = HevTunnel.MTU)
+        startShare(my, client, dns, mtu = AjakTun.MTU)
         p.warmDns(dns)                                   // DNS tunnel is open before the first lookup
         main.post {
             if (alive(my)) {
@@ -858,7 +845,7 @@ class AjkVpnService : VpnService() {
         } catch (e: Exception) { emptyList() }
     }
 
-    private fun establishTun(dns: List<String>, bypassLan: Boolean, mtu: Int = HevTunnel.MTU, address: String = TUN_IP): ParcelFileDescriptor? {
+    private fun establishTun(dns: List<String>, bypassLan: Boolean, mtu: Int = AjakTun.MTU, address: String = TUN_IP): ParcelFileDescriptor? {
         for (blockV6 in listOf(true, false)) {
             try {
                 val b = Builder()

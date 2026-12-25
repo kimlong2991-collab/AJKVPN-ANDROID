@@ -1,0 +1,23 @@
+[package]
+name = "ajaktun"
+version = "1.0.0"
+edition = "2021"
+description = "AJKVPN TUN engine: raw IP packets of the VPN interface <-> TCP connections and UDP datagrams of the app"
+publish = false
+
+# Standard library only: no third-party crates (builds offline, small .so, nothing to audit).
+[dependencies]
+
+[lib]
+name = "ajaktun"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+debug = false
+
+[profile.dev]
+opt-level = 1

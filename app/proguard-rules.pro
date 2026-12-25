@@ -67,3 +67,8 @@
 -keepclasseswithmembernames,includedescriptorclasses class * {
     native <methods>;
 }
+
+# TUN engine (libajaktun.so): the same, its JNI symbols are Java_com_ajkvpn_kh_core_AjakTun_<method>.
+-keep class com.ajkvpn.kh.core.AjakTun {
+    native <methods>;
+}
