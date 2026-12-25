@@ -59,6 +59,12 @@ object SmartPick {
     /** The test of one server: milliseconds of an answer from the internet through it; throws when it does not work. */
     @Throws(IOException::class)
     fun measure(p: Profile): Long {
+        if (!p.isEz) return test(p)
+        EzTunnel.TESTS.acquireUninterruptibly()          // each needs a process: a few at a time
+        try { return test(p) } finally { EzTunnel.TESTS.release() }
+    }
+
+    private fun test(p: Profile): Long {
         val slow = isSlow(p)
         val c = AjkClient(p)
         return try {

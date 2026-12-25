@@ -291,6 +291,22 @@ object KhmerStrings {
             "Address (IP / Domain)",
         "Secret" to
             "Secret",
+        "The server is there, but it gives no internet (user expired, limit reached or switched off?)" to
+            "Server ដំណើរការ ប៉ុន្តែគ្មានអ៊ីនធឺណិត (គណនីផុតកំណត់ អស់ចំណុះ ឬត្រូវបានបិទ?)",
+        "Automatic" to
+            "ស្វ័យប្រវត្តិ",
+        "Own certificate" to
+            "Certificate ផ្ទាល់ខ្លួន",
+        "Tunnel key" to
+            "Tunnel key",
+        "Website (REALITY)" to
+            "Website (REALITY)",
+        "empty = secret path" to
+            "ទទេ = path សម្ងាត់",
+        "EZ Tunnel needs a 64-bit (arm64) phone" to
+            "EZ Tunnel ត្រូវការទូរសព្ទ 64-bit (arm64)",
+        "Contains EZ Tunnel (AGPL-3.0). Its source code is here." to
+            "មាន EZ Tunnel (AGPL-3.0)។ Source code របស់វានៅទីនេះ។",
         "Security" to
             "សុវត្ថិភាព",
         "Server public key" to

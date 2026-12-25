@@ -132,6 +132,7 @@ class AboutSheet(private val activity: AppCompatActivity) {
             card.setOnClickListener { openOrHint(site, "Website") }
             root.addView(card, lp().apply { bottomMargin = ctx.dpi(8) })
         }
+        row("EZ Tunnel", "Contains EZ Tunnel (AGPL-3.0). Its source code is here.") { open("https://github.com/B3hnamR/EZTunnel/tree/v0.17.0") }
         row("Privacy Policy", "How AJK VPN handles your data") { openUrlSafely(ctx, BuildConfig.PRIVACY_URL) }
         row("Data & security", "What is sent to servers, encryption, kill switch") { DataSecuritySheet(activity).show() }
         row("VPN data disclosure", "Read the notice shown before the first connection") {

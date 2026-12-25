@@ -126,6 +126,7 @@ class ServerAdapter(
                     Profile.TYPE_HTTPUPGRADE -> "httpupgrade"
                     Profile.TYPE_SOCKS5 -> "socks5"
                     Profile.TYPE_V2RAY -> "V2RAY"
+                    Profile.TYPE_EZ -> "EZ " + com.ajkvpn.kh.core.EzTunnel.label(p.net)
                     Profile.TYPE_DNS -> when {
                         Profile.DNS_TYPE_DNSKEY.equals(p.dnsType) -> "dnskey"
                         Profile.DNS_TYPE_NULL.equals(p.dnsType) -> "dnsnull"
@@ -139,7 +140,7 @@ class ServerAdapter(
                     Profile.TYPE_VAYDNS -> "vdns"
                     else -> "ws"
                 },
-                security = if (p.isTls) "tls" else "none",
+                security = if (p.isEz) "" else if (p.isTls) "tls" else "none",
                 ping = if (PingQueue.waiting(s.id)) ServerEntry.PING_TESTING else s.pingMs,
                 selected = s.id == Store.selectedId,
                 active = VpnState.serverId == s.id && VpnState.status == Status.CONNECTED,

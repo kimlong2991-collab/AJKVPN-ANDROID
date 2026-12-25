@@ -63,8 +63,8 @@ android {
         applicationId = "com.ajkvpn.kh"
         minSdk = 21
         targetSdk = 36
-        versionCode = 53
-        versionName = "1.4.32"
+        versionCode = 54
+        versionName = "1.5.0"
 
         buildConfigField("boolean", "SELF_UPDATE", (!playBuild).toString())
         buildConfigField("String", "UPDATE_URL", jstr(lockCfg("ajkUpdateUrl",
@@ -119,6 +119,14 @@ android {
         }
     }
     
+    // EZ Tunnel is a program (libeztunnel.so): Android must unpack it to a real file to run it, and must not touch its contents
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += "**/libeztunnel.so"
+        }
+    }
+
     buildFeatures {
         viewBinding = true
         buildConfig = true

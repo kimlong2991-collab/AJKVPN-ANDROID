@@ -23,6 +23,8 @@ public final class Profile {
     public static final String TYPE_SOCKS5 = "socks5";
     /** V2RAY: VLESS over TCP / TLS, secret = user UUID. */
     public static final String TYPE_V2RAY = "v2ray";
+    /** EZ Tunnel (rpanel): net = its transport ({@link EzTunnel#NETS}), secret = the client's UUID, ezKey = the inbound's tunnel key. */
+    public static final String TYPE_EZ = "ez";
     public static final String SEC_NONE = "none";
     public static final String SEC_TLS = "tls";
     public static final String DNS_TYPE_TXT = "txt";
@@ -54,6 +56,9 @@ public final class Profile {
     public String resolver = "";
     /** vaydns only: the server's Noise public key (64 hex characters). */
     public String pubkey = "";
+    /** ez only: the tunnel key, and for REALITY the website the server stands in for. */
+    public String ezKey = "";
+    public String site = "";
     /** AJKDNS answer record: txt (default) or dnskey (private algorithm 253). */
     public String dnsType = DNS_TYPE_TXT;
     public String name = "AJK";
@@ -71,7 +76,7 @@ public final class Profile {
     public Profile copy() {
         Profile p = new Profile();
         p.secret = secret; p.address = address; p.port = port; p.type = type; p.security = security;
-        p.path = path; p.host = host; p.sni = sni; p.insecure = insecure; p.name = name; p.hostcdn = hostcdn; p.proxy = proxy; p.payload = payload; p.dnsType = dnsType; p.resolver = resolver; p.pubkey = pubkey; p.lock = lock; p.exp = exp; p.notice = notice; p.bind = bind; p.proto = proto; p.net = net;
+        p.path = path; p.host = host; p.sni = sni; p.insecure = insecure; p.name = name; p.hostcdn = hostcdn; p.proxy = proxy; p.payload = payload; p.dnsType = dnsType; p.resolver = resolver; p.pubkey = pubkey; p.lock = lock; p.exp = exp; p.notice = notice; p.bind = bind; p.proto = proto; p.net = net; p.ezKey = ezKey; p.site = site;
         return p;
     }
 
@@ -114,6 +119,8 @@ public final class Profile {
     }
 
     public boolean isV2ray() { return TYPE_V2RAY.equals(type); }
+
+    public boolean isEz() { return TYPE_EZ.equals(type); }
 
     public boolean isTls() { return SEC_TLS.equals(security); }
 
@@ -279,8 +286,9 @@ public final class Profile {
         if (address.trim().isEmpty()) throw new IllegalArgumentException("Address is empty");
         if (port < 1 || port > 65535) throw new IllegalArgumentException("Port must be 1-65535");
         if (!TYPE_WS.equals(type) && !TYPE_XHTTP.equals(type) && !TYPE_GRPC.equals(type) && !TYPE_HTTPUPGRADE.equals(type)
-                && !TYPE_DNS.equals(type) && !TYPE_DNS2.equals(type) && !TYPE_VAYDNS.equals(type) && !TYPE_SOCKS5.equals(type) && !TYPE_V2RAY.equals(type))
-            throw new IllegalArgumentException("Type must be ws, xhttp, grpc, httpupgrade, dns, dns2, vdns or socks5");
+                && !TYPE_DNS.equals(type) && !TYPE_DNS2.equals(type) && !TYPE_VAYDNS.equals(type) && !TYPE_SOCKS5.equals(type) && !TYPE_V2RAY.equals(type) && !isEz())
+            throw new IllegalArgumentException("Type must be ws, xhttp, grpc, httpupgrade, dns, dns2, vdns, socks5 or ez");
+        if (isEz()) validateEz();
         if (isV2ray()) {
             V2Conn.uuid(secret);
             if (!"vless".equals(proto) && !"vmess".equals(proto)) throw new IllegalArgumentException("V2RAY protocol must be vless or vmess");
@@ -319,7 +327,7 @@ public final class Profile {
         } else {
             pubkey = "";
         }
-        if (!path.startsWith("/")) path = "/" + path;
+        if (!path.startsWith("/") && !(isEz() && path.isEmpty())) path = "/" + path;
         if (name.trim().isEmpty()) name = "AJK";
         proxy = proxy.trim();
         if (proxy.length() > 0 && !proxyAllowed()) {
@@ -331,6 +339,21 @@ public final class Profile {
             int pp = proxyPort();
             if (pp < 1 || pp > 65535) throw new IllegalArgumentException("Proxy port must be 1-65535");
         }
+    }
+
+    private void validateEz() {
+        V2Conn.uuid(secret);
+        net = net == null ? "" : net.trim().toLowerCase(java.util.Locale.US);
+        if (EzTunnel.index(net) < 0) throw new IllegalArgumentException("Unknown EZ Tunnel transport: " + net);
+        ezKey = ezKey == null ? "" : ezKey.trim().toLowerCase(java.util.Locale.US);
+        if (!ezKey.replaceAll("[- ]", "").matches("[0-9a-z]{25}")) throw new IllegalArgumentException("EZ Tunnel needs the tunnel key (key= in the link)");
+        if (!EzTunnel.hasCert(net)) security = SEC_NONE;
+        path = !EzTunnel.usesHttp(net) || "/".equals(path.trim()) ? "" : path.trim();
+        if (path.matches(".*[\\s?#\\\\].*")) throw new IllegalArgumentException("Bad path");
+        site = "reality".equals(net) && site != null ? site.trim().toLowerCase(java.util.Locale.US) : "";
+        if ("reality".equals(net) && !site.matches("[a-z0-9-]+(\\.[a-z0-9-]+)+(:\\d+)?")) throw new IllegalArgumentException("REALITY needs the website set on the server (site= in the link)");
+        if (isTls() && EzTunnel.isIp(serverName())) throw new IllegalArgumentException("The server's own certificate needs its domain name in SNI");
+        insecure = false;
     }
 
     /** True when proxy + payload are exactly the automatic ones for this address (nothing hand-edited). */
@@ -352,7 +375,11 @@ public final class Profile {
         sb.append(enc(secret, "", false)).append('@');
         if (address.indexOf(':') >= 0) sb.append('[').append(address).append(']'); else sb.append(address);
         sb.append(':').append(port).append("?type=").append(type).append("&security=").append(security);
-        if (!isSocks5()) sb.append("&path=").append(enc(path, "", true));
+        if (isEz()) {
+            sb.append("&net=").append(enc(net, "", true)).append("&key=").append(enc(ezKey, "", true));
+            if (site.length() > 0) sb.append("&site=").append(enc(site, "", true));
+            if (path.length() > 0) sb.append("&path=").append(enc(path, "", true));
+        } else if (!isSocks5()) sb.append("&path=").append(enc(path, "", true));
         if (isDnsLike() || isVayDns()) sb.append("&dns_type=").append(enc(dnsType, "", true));
         if (isVayDns() && pubkey.length() > 0) sb.append("&pubkey=").append(enc(pubkey, "", true));
         if ((isDns() || isVayDns()) && resolver.length() > 0) sb.append("&resolver=").append(enc(resolver, "", true));
@@ -559,17 +586,19 @@ public final class Profile {
         p.security = sec;
         p.type = map.containsKey("type") ? map.get("type") : TYPE_WS;
         if ("vdns".equalsIgnoreCase(p.type)) p.type = TYPE_VAYDNS;     // "vdns" is the app name of this transport
-        if (portStr.isEmpty()) p.port = (p.isDnsLike() || p.isVayDns()) ? 53 : p.isSocks5() ? 1080 : "tls".equals(sec) ? 443 : 80;
+        if ("eztunnel".equalsIgnoreCase(p.type)) p.type = TYPE_EZ;
+        if (portStr.isEmpty()) p.port = p.isEz() ? 443 : (p.isDnsLike() || p.isVayDns()) ? 53 : p.isSocks5() ? 1080 : "tls".equals(sec) ? 443 : 80;
         else {
             try { p.port = Integer.parseInt(portStr.trim()); }
             catch (NumberFormatException ex) { throw new IllegalArgumentException("Bad port: " + portStr); }
         }
-        p.path = map.containsKey("path") ? map.get("path") : "/ajk";
+        p.path = map.containsKey("path") ? map.get("path") : p.isEz() ? "" : "/ajk";
         p.host = map.containsKey("host") ? map.get("host") : "";
         p.sni = map.containsKey("sni") ? map.get("sni") : "";
         p.hostcdn = map.containsKey("hostcdn") ? map.get("hostcdn") : "";
         p.resolver = map.containsKey("resolver") ? map.get("resolver").trim() : "";
         p.pubkey = map.containsKey("pubkey") ? map.get("pubkey").trim() : "";
+        if (p.isEz()) { p.ezKey = map.containsKey("key") ? map.get("key") : ""; p.site = map.containsKey("site") ? map.get("site") : ""; }
         p.proxy = map.containsKey("proxy") ? map.get("proxy").trim() : "";
         p.payload = map.containsKey("payload") ? map.get("payload") : "";
         if (isProxyFlag(p.proxy)) {                            // proxy=1: proxy + payload are filled in from the address

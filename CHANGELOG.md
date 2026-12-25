@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.0 – EZ Tunnel servers
+* versionCode 54, versionName 1.5.0. Needs rpanel 0.6.0 on the server (Add inbound > EZ Tunnel).
+* New server type `type=ez`: TCP, WS, WSS, HTTPUpgrade (+ TLS), XHTTP (+ TLS), gRPC, HTTP/2, REALITY, Parallax, KCP, FEC-UDP, GAME, SRTP,
+  DTLS and ICMP. Import the link from the panel, or Add server > Transport > EZ TUNNEL.
+* The app carries the official, unmodified `eztunnel` 0.17.0 program (github.com/B3hnamR/EZTunnel, AGPL-3.0) as `libeztunnel.so` and runs
+  it as a child process (`core/EzTunnel.java`); `tools/get_eztunnel.sh` gets it during the build and checks its SHA-256. The licence is
+  in `assets/licenses`, the source link in About. The APK grows by about 13 MB.
+* arm64 phones only (there is no 32-bit ARM build of the program); other phones get a clear message for these servers.
+* ICMP works without root: the packets travel in ordinary pings (`PingSocket.kt`, `core/IcmpRelay.java`).
+* A server with an expired / full / disabled user no longer shows "connected" without internet: EZ servers are checked with a real web request.
+* DNS of EZ servers goes through the tunnel. Ping test, Smart connect, network change and hotspot sharing work as for the other types.
+* Not offered, because a phone cannot do them: FEC-RAW, RAW-TLS, RAW-TUN, Mirage (raw packets, root on both ends).
+* Test: `jvm-tests` `EzTest` (real program, all 17 transports).
+
 ## 1.4.32 – Smart connect
 * versionCode 53, versionName 1.4.32.
 * Settings > Smart connect (off until turned on). "Connect" (app, tile, widget, notification, Always-on VPN) tests the servers, 12 at

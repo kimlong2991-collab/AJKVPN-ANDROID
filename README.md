@@ -258,3 +258,8 @@ Edit server → Transport **VAYDNS**. Needs a server running the new `ajk-server
 Implementation: `core/VayDnsMsg.kt` (DNS wire), `VayKcp.kt` (KCP), `VayCrypto.kt` (Noise NK), `VayTunnel.kt` (smux, UDP / DoT / DoH links,
 shared tunnel), `VayStream.java` (adapter). Security: the server key pins the server (Noise NK), so a resolver in the middle cannot read or
 alter the tunnel; the AJK secret still authenticates the client. Details and the test vectors: `docs/VAYDNS.md`.
+
+## EZ Tunnel program
+`bash tools/get_eztunnel.sh` puts the official `eztunnel` 0.17.0 (arm64) into `app/src/main/jniLibs/arm64-v8a/libeztunnel.so`; GitHub Actions does it
+by itself. It is AGPL-3.0 and shipped unmodified: keep the About > EZ Tunnel source link and `assets/licenses/EZTUNNEL-AGPL-3.0.txt` in the app.
+Offline: put `eztunnel-linux-aarch64.tar.gz` into `third_party/`. Without the file the app works, only EZ Tunnel servers do not.
