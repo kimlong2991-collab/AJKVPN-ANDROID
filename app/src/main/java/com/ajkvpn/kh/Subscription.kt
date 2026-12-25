@@ -401,7 +401,6 @@ object Subscriptions {
         if (Store.extractLinks(f.body).isEmpty()) return SubResult(0, 0, 0, 0, 0, "No ajk:// links in this subscription")
         synchronized(Store) {
             if (sub.name.isBlank()) sub.name = f.title.ifBlank { "Subscription" }      // the container is called "Subscription" unless the provider names it
-            val keepSelected = Store.selected()?.takeIf { it.subId == sub.id }?.profile?.toLink()
             val old = Store.servers.filter { it.subId == sub.id }
             // a NEW subscription shows on top of the list; an update keeps the place its servers already had
             val at = if (isNew) 0 else Store.servers.indexOfFirst { it.subId == sub.id }.coerceAtLeast(0)
@@ -414,8 +413,8 @@ object Subscriptions {
             val g = existing ?: Store.addGroup(uniqueGroupName(sub.name), top = true)      // a new subscription folder is the first one in the bar
             sub.groupId = g.id
             sub.name = g.name
-            // selectFirst = false: importing / updating a subscription keeps the server the user selected
-            val r = Store.importText(f.body, subId = sub.id, defaultExp = f.expire, groupId = g.id, insertAt = at, selectFirst = false)
+            // importing / updating a subscription keeps the server the user selected
+            val r = Store.importText(f.body, subId = sub.id, defaultExp = f.expire, groupId = g.id, insertAt = at)
             if (r.added == 0) {
                 // nothing usable (all bound to another device, or invalid): keep what the user had
                 Store.servers.addAll(at.coerceIn(0, Store.servers.size), old)       // back where they were
@@ -431,13 +430,42 @@ object Subscriptions {
             sub.expired = mine.isNotEmpty() && mine.all { it.profile.notice }
             // end date: the panel header, else the latest date written in the links themselves
             sub.expire = if (f.expire > 0) f.expire else (mine.maxOfOrNull { it.profile.exp } ?: 0L)
-            if (keepSelected != null) Store.servers.firstOrNull { it.subId == sub.id && it.profile.toLink() == keepSelected }?.let { Store.selectedId = it.id }
+            // the servers that were there before are still the same ones for the app: selected, connected (also when the provider
+            // changed a name, the end date, or the address behind a name)
+            keepIds(old, mine)
             // the text entry "Subscription expired" is never the selected server while a real one exists
             val cur = Store.find(Store.selectedId)
             if (cur == null || cur.profile.notice) Store.selectedId = (Store.servers.firstOrNull { !it.profile.notice } ?: Store.servers.firstOrNull())?.id
             Store.save()
             return SubResult(r.added, old.size, r.invalid, Store.wrongDevice, sub.expire, expired = sub.expired, encrypted = sub.encrypted)
         }
+    }
+
+    /**
+     * An update downloads every server anew. One that was in the list before stays the same entry (id, last ping): first by its
+     * settings, then by its name. A new id each time took the "selected" and "connected" marks away and let the first server get them.
+     */
+    internal fun keepIds(old: List<ServerEntry>, fresh: List<ServerEntry>) {
+        val left = old.filter { !it.profile.notice }.toMutableList()
+        val open = fresh.filter { !it.profile.notice }.toMutableList()
+        fun pass(same: (ServerEntry, ServerEntry) -> Boolean) {
+            val it = open.iterator()
+            while (it.hasNext()) {
+                val n = it.next()
+                val o = left.firstOrNull { x -> same(x, n) } ?: continue
+                left.remove(o)
+                it.remove()
+                o.profile = n.profile
+                o.groupId = n.groupId
+                o.subId = n.subId
+                val at = Store.servers.indexOf(n)
+                if (at >= 0) Store.servers[at] = o
+            }
+        }
+        // two servers with the same settings: the name decides
+        pass { o, n -> o.profile.name == n.profile.name && Store.linkKey(o.profile) == Store.linkKey(n.profile) }
+        pass { o, n -> Store.linkKey(o.profile) == Store.linkKey(n.profile) }
+        pass { o, n -> o.profile.name == n.profile.name }
     }
 
     /** [base] when no folder has that name, else "base (1)", "base (2)", ... */

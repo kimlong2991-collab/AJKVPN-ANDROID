@@ -427,7 +427,7 @@ object Store {
     }
 
     /** A server's link without its name and expiry: the same server stays the same after renaming ("AJK (1)") or a subscription end date. */
-    private fun linkKey(p: Profile): String { val c = p.copy(); c.name = ""; c.exp = 0L; return c.toLink() }
+    internal fun linkKey(p: Profile): String { val c = p.copy(); c.name = ""; c.exp = 0L; return c.toLink() }
 
     fun hasNewLinks(text: String): Boolean {
         val known = servers.map { linkKey(it.profile) }.toSet()
@@ -455,18 +455,16 @@ object Store {
      * ("AJK (1)"); the same link twice inside one text is only taken once.
      */
     /**
-     * [selectFirst]: select the first imported server (a pasted link / QR). Subscriptions pass false: the server the user
-     * picked stays selected (only when nothing is selected yet does the first server get it).
+     * The server the user picked (or is connected to) stays selected, whatever is imported: clipboard, QR, link or subscription.
+     * Only when nothing usable is selected (empty list, "Subscription expired" entry) does the first new server get it.
      */
-    fun importText(text: String, subId: String? = null, defaultExp: Long = 0L, groupId: String? = currentGroup, insertAt: Int = 0,
-                   selectFirst: Boolean = true): ImportResult {
+    fun importText(text: String, subId: String? = null, defaultExp: Long = 0L, groupId: String? = currentGroup, insertAt: Int = 0): ImportResult {
         wrongDevice = 0
         val newIds = ArrayList<String>()
         var added = 0
         var dup = 0
         var bad = 0
         val batch = HashSet<String>()
-        var first = true
         for (l in extractLinks(text)) {
             try {
                 val p = Profile.parse(l)
@@ -476,13 +474,14 @@ object Store {
                 if (defaultExp > 0 && p.exp == 0L) p.exp = defaultExp
                 p.name = uniqueName(p.name)
                 // new servers go on TOP of the list, in the order of the import (first link = first card)
-                val e = add(p, select = first && selectFirst, groupId = groupId, at = insertAt + added)
+                val e = add(p, groupId = groupId, at = insertAt + added)
                 e.subId = subId
                 newIds.add(e.id)
-                first = false
                 added++
             } catch (e: Exception) { bad++ }
         }
+        if (subId == null && selected()?.profile?.notice != false)
+            newIds.firstOrNull { find(it)?.profile?.notice == false }?.let { selectedId = it; save() }
         if (subId != null) save()                    // subId is set after add(), persist it
         return ImportResult(added, dup, bad, newIds)
     }

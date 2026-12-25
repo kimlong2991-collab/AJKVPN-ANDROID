@@ -407,7 +407,7 @@ class EditServerSheet(
                     Store.save()
                     existing
                 } else {
-                    Store.add(p, select = true)
+                    Store.add(p)                              // the selected / connected server stays
                 }
                 sheet.dismiss()
                 onSaved(entry)

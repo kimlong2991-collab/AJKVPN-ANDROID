@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.2 – importing keeps the selected server
+* versionCode 56, versionName 1.5.2.
+* Clipboard, QR, shared link and Add server no longer select the new server: the selected / connected one stays. Only when nothing
+  usable is selected (empty list, "Subscription expired") does the first new server get it.
+* A subscription update keeps its servers' ids and last ping, so the selected and connected marks stay on the same server.
+
 ## 1.5.1 – internet comes back by itself, EZ Tunnel removed
 * versionCode 55, versionName 1.5.1. 1.4.32 plus the changes below; EZ Tunnel (1.5.0) is removed, saved EZ servers disappear.
 * Fixed "connected" without internet until the VPN was connected again:
