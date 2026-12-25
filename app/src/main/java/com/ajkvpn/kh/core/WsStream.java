@@ -179,4 +179,6 @@ final class WsStream implements Stream {
     }
 
     @Override public void lowLatency() { Transport.lowLatency(sock); }
+
+    @Override public Socket socket(boolean up) { return sock; }
 }

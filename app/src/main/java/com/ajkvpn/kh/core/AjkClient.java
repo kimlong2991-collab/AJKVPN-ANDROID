@@ -20,6 +20,10 @@ public final class AjkClient implements Upstream {
     private static final long POOL_TTL_V2_MS = 3000;    // V2Ray: Xray waits only 4 s for the request (rpanel 10 s)
     private static final long POOL_ACTIVE_V2_MS = 30000;
     private static final int POOL_TARGET = 2;
+    /** While pages with many pictures are opened: more are kept ready, each one saves 2-4 round trips. */
+    private static final int POOL_BUSY = 8;
+    private static final long POOL_BUSY_MS = 10000;
+    private static final long JOIN_MS = 3000;
     private static final boolean POOL_XHTTP = true;
     private static final long POOL_ACTIVE_MS = 120000;  // keep the pool topped up while a flow was opened in the last 2 minutes
     private static final java.util.concurrent.ExecutorService WARM = java.util.concurrent.Executors.newCachedThreadPool(
@@ -47,6 +51,9 @@ public final class AjkClient implements Upstream {
 
     private final java.util.ArrayDeque<Warm> pool = new java.util.ArrayDeque<Warm>();
     private int filling;
+    private int want = POOL_TARGET;                     // guarded by pool
+    private long missedAt;
+    private int waiting;                                // guarded by pool
     /** Counts resets: a connection whose opening began before the last one belongs to the old network. */
     private int gen;
     private final java.util.concurrent.atomic.AtomicInteger fails = new java.util.concurrent.atomic.AtomicInteger();
@@ -146,7 +153,7 @@ public final class AjkClient implements Upstream {
      */
     public void resetConnections() {
         Transport.dropAll();
-        synchronized (pool) { gen++; filling = 0; }
+        synchronized (pool) { gen++; filling = 0; pool.notifyAll(); }
         fails.set(0);
         wsRefused = false;
         Mux.Pool m = mux;
@@ -176,6 +183,9 @@ public final class AjkClient implements Upstream {
                 try {
                     if (!poolOn) return;
                     purgeExpired();
+                    synchronized (pool) {
+                        if (want > POOL_TARGET && System.currentTimeMillis() - missedAt > POOL_BUSY_MS) want = POOL_TARGET;
+                    }
                     if (System.currentTimeMillis() - lastUse < (profile.isV2ray() ? POOL_ACTIVE_V2_MS : POOL_ACTIVE_MS)) refill();
                 } catch (Throwable ignored) { }
             }
@@ -230,7 +240,7 @@ public final class AjkClient implements Upstream {
 
     private void closePool() {
         java.util.ArrayList<Warm> all;
-        synchronized (pool) { all = new java.util.ArrayList<Warm>(pool); pool.clear(); }
+        synchronized (pool) { all = new java.util.ArrayList<Warm>(pool); pool.clear(); pool.notifyAll(); }
         for (Warm w : all) closeSoon(w.s);
     }
 
@@ -239,14 +249,48 @@ public final class AjkClient implements Upstream {
         lastUse = now;
         Stream got = null;
         synchronized (pool) {
-            while (!pool.isEmpty()) {
-                Warm w = pool.pollFirst();
-                if (now - w.at <= ttl() && alive(w.s)) { got = w.s; break; }
-                closeSoon(w.s);
+            got = pollWarm();
+            if (got == null && poolable()) {
+                want = Math.min(POOL_BUSY, want + 2);
+                missedAt = now;
+                if (filling > waiting) got = awaitWarm();
             }
         }
         refill();
         return got;
+    }
+
+    /** Holds pool. */
+    private Stream pollWarm() {
+        while (!pool.isEmpty()) {
+            Warm w = pool.pollFirst();
+            if (System.currentTimeMillis() - w.at <= ttl() && alive(w.s)) return w.s;
+            closeSoon(w.s);
+        }
+        return null;
+    }
+
+    /**
+     * Holds pool. A connection that is already half open is ready before one that would only start now (a page with many pictures).
+     * Each waiting one counts on one that is being opened; null = none is left for it: open one of its own.
+     */
+    private Stream awaitWarm() {
+        long end = System.currentTimeMillis() + JOIN_MS;
+        waiting++;
+        try {
+            while (true) {
+                Stream s = pollWarm();
+                if (s != null) return s;
+                long left = end - System.currentTimeMillis();
+                if (left <= 0 || filling < waiting || !poolOn) return null;
+                pool.wait(left);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } finally {
+            waiting--;
+        }
     }
 
     private void refill() {
@@ -256,7 +300,7 @@ public final class AjkClient implements Upstream {
         synchronized (pool) {
             g = gen;
             if (System.currentTimeMillis() < noFillUntil) return;
-            n = POOL_TARGET - pool.size() - filling;
+            n = want + waiting - pool.size() - filling;
             if (n <= 0) return;
             filling += n;
         }
@@ -274,11 +318,12 @@ public final class AjkClient implements Upstream {
                         if (g == gen) filling--;
                         keep = s != null && poolOn && g == gen;
                         if (keep) pool.addLast(new Warm(s, System.currentTimeMillis()));
+                        pool.notifyAll();
                     }
                     if (s != null && !keep) s.close();
                 }
             }); } catch (Throwable e) {                          // no thread left
-                synchronized (pool) { if (g == gen) filling--; }
+                synchronized (pool) { if (g == gen) filling--; pool.notifyAll(); }
             }
         }
     }

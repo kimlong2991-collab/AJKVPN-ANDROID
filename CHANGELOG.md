@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.5 – low ping while something downloads (4G / 5G)
+* versionCode 59, versionName 1.5.5.
+* Game guard (`core/GameGuard.java`): while a game or call runs, other downloads and uploads get only as much under way as the link needs,
+  so the queue at the antenna / in the modem stays short. The delay is read from the game's own connection (TCP_INFO), no extra traffic.
+  Starts by itself with a game's steady small UDP packets, ends 4 s after them; without a game nothing is limited. WS, HTTPUpgrade, gRPC,
+  XHTTP and TCP, AJK and V2RAY; not for DNS / DNS2 / VDNS, SOCKS5 and WARP.
+* Uploads keep at most 128 KB waiting in the phone (was up to 4 MB): on a weak signal ping went above 3 s and progress bars were wrong.
+* Up to 8 ready connections while pages are opened (2 when quiet), and connections that are half open are used before a new one is started.
+* Engine: 512 KB send queue, up to 32 KB per packet (still tested first, MTU stays 1420), larger reads from the server.
+* Measured on an emulated link between two Linux network stacks (no real phone), hev-socks5-tunnel -> this version:
+  4G 60/20 Mbit/s, 50 ms: game ping during a download 138 -> 64 ms, during an upload 156 -> 78 ms, web page 795 -> 534 ms.
+  5G 300/60 Mbit/s, 30 ms: 80 -> 39 ms, 83 -> 46 ms, 469 -> 314 ms. The download itself is 5-20 % slower while the game runs.
+* Tests: `jvm-tests` `GameGuardTest`.
+
 ## 1.5.4 – own TUN engine: libajaktun.so
 * versionCode 58, versionName 1.5.4.
 * hev-socks5-tunnel is replaced by our own engine in Rust (`rust/ajaktun`, `libajaktun.so`, only the standard library). It takes the raw

@@ -40,6 +40,7 @@ public final class TunPlane implements DataPlane, DnsProxy.Host {
     private final Set<Tunnel> tunnels = ConcurrentHashMap.newKeySet();
     private final Map<NetStack.Key, Udp> udp = new ConcurrentHashMap<>();
     private final DnsProxy dns;
+    private final GameGuard guard = new GameGuard();
 
     private final ExecutorService pool = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "ajk-tun-io");
@@ -91,6 +92,7 @@ public final class TunPlane implements DataPlane, DnsProxy.Host {
         if (!running) return;
         AjakTun.nativeResetAll(engine);
         closeAll();
+        guard.reset();
         dns.resetAll();
         dnsTimer();
     }
@@ -141,6 +143,7 @@ public final class TunPlane implements DataPlane, DnsProxy.Host {
     private void serve(int flow) {
         boolean clean = false;
         Tunnel t = null;
+        GameGuard.Bulk load = null;
         try {
             long to = AjakTun.nativeTarget(engine, flow);
             if (to < 0) return;
@@ -148,14 +151,16 @@ public final class TunPlane implements DataPlane, DnsProxy.Host {
             tunnels.add(t);
             if (!running) return;
             final Tunnel tn = t;
+            final GameGuard.Bulk ld = load = guard.open(t);
             final long[] seen = {UdpFlow.now()};
             final CountDownLatch sent = new CountDownLatch(1);
             if (!run(() -> {
-                try { upload(flow, tn, seen); } finally { sent.countDown(); }
+                try { upload(flow, tn, seen, ld); } finally { sent.countDown(); }
             })) return;
             byte[] d;
             while ((d = t.read()) != null) {
                 seen[0] = UdpFlow.now();
+                ld.down += d.length;
                 if (!AjakTun.nativeWrite(engine, flow, d, 0, d.length)) return;
                 downBytes.addAndGet(d.length);
             }
@@ -166,6 +171,7 @@ public final class TunPlane implements DataPlane, DnsProxy.Host {
             // no server, or either side broke off: the app gets a reset
         } finally {
             AjakTun.nativeClose(engine, flow, !clean);
+            guard.close(load);
             if (t != null) {
                 tunnels.remove(t);
                 t.close();
@@ -173,12 +179,13 @@ public final class TunPlane implements DataPlane, DnsProxy.Host {
         }
     }
 
-    private void upload(int flow, Tunnel t, long[] seen) {
+    private void upload(int flow, Tunnel t, long[] seen, GameGuard.Bulk load) {
         byte[] b = new byte[16300];                              // + AEAD and WS overhead still fits one 16 KB TLS record
         try {
             int n;
             while ((n = AjakTun.nativeRead(engine, flow, b, b.length)) > 0) {
                 t.write(b, 0, n);
+                load.up += n;
                 upBytes.addAndGet(n);
             }
             if (n < 0) {                                         // the app has broken off
@@ -213,6 +220,7 @@ public final class TunPlane implements DataPlane, DnsProxy.Host {
         final NetStack.Key key;
         final int src, sport, dst, dport;
         final UdpFlow flow;
+        final GameGuard.Game game = guard.game();
 
         Udp(NetStack.Key key, int src, int sport, int dst, int dport) {
             this.key = key;
@@ -227,7 +235,12 @@ public final class TunPlane implements DataPlane, DnsProxy.Host {
 
         @Override public void sent(int n) { upBytes.addAndGet(n); }
 
-        @Override public void closed(UdpFlow f) { udp.remove(key, this); }
+        @Override public void opened(UdpTunnel t) { game.tunnel = t; }
+
+        @Override public void closed(UdpFlow f) {
+            udp.remove(key, this);
+            guard.close(game);
+        }
     }
 
     /** Takes what the apps send. Nothing in here waits for the network. */
@@ -264,7 +277,10 @@ public final class TunPlane implements DataPlane, DnsProxy.Host {
             u = new Udp(k, src, sport, dst, dport);
             udp.put(k, u);
             u.flow.start();
+            guardTimer();
         }
+        u.game.packets++;
+        u.game.bytes += d.length;
         u.flow.offer(d);
     }
 
@@ -286,6 +302,27 @@ public final class TunPlane implements DataPlane, DnsProxy.Host {
 
     @Override public void sendUdp(int fromIp, int fromPort, int toIp, int toPort, byte[] d) {
         AjakTun.nativeUdpWrite(engine, fromIp, fromPort, toIp, toPort, d, d.length);
+    }
+
+    /** Runs only while there is a UDP flow (a game, a call). */
+    private final java.util.concurrent.atomic.AtomicBoolean guarding = new java.util.concurrent.atomic.AtomicBoolean();
+
+    private void guardTimer() {
+        if (guarding.compareAndSet(false, true)) guardTick(500);
+    }
+
+    private void guardTick(long ms) {
+        try {
+            timer.schedule(() -> {
+                long next = 500;
+                try { next = guard.tick(UdpFlow.now()); } catch (Throwable ignored) { }
+                if (guard.idle()) {
+                    guarding.set(false);
+                    if (guard.idle() || !guarding.compareAndSet(false, true)) return;   // a flow that came just now
+                }
+                guardTick(next);
+            }, ms, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException ignored) { }          // stopped
     }
 
     /** Retries / keepalive of the DNS tunnels: every 250 ms while lookups come, slower after, off when the phone is quiet. */

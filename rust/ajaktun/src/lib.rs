@@ -165,3 +165,14 @@ pub unsafe extern "system" fn Java_com_ajkvpn_kh_core_AjakTun_nativeUdpWrite(
         }
     })
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_ajkvpn_kh_core_AjakTun_nativeSetOpt(_e: JEnv, _c: JObj, fd: i32, level: i32, name: i32, val: i32) -> u8 {
+    sys::set_opt(fd, level, name, val) as u8
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_ajkvpn_kh_core_AjakTun_nativeRtt(_e: JEnv, _c: JObj, fd: i32) -> i64 {
+    let (now, low) = sys::rtt(fd);
+    ((low.min(i32::MAX as u32) as i64) << 32) | now as i64
+}

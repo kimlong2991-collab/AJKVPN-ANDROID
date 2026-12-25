@@ -146,6 +146,8 @@ public final class AjkChannel {
 
     void lowLatency() { s.lowLatency(); }
 
+    java.net.Socket socket(boolean up) { return s.socket(up); }
+
     // ------------------------------------------------------------------ command
     static byte[] encodeCommand(int cmd, String host, int port) throws IOException {
         return encodeCommand(cmd, host, port, 0);

@@ -15,4 +15,7 @@ interface Stream {
      * fresh packets do not queue behind seconds of old ones (see {@link Transport#lowLatency}).
      */
     default void lowLatency() { }
+
+    /** The socket to the server that carries the upload / the download; null = none of its own (DNS types). */
+    default java.net.Socket socket(boolean up) { return null; }
 }

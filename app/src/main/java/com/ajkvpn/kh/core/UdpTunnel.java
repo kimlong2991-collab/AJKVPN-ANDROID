@@ -110,6 +110,11 @@ public class UdpTunnel {
         else if (chan != null) chan.lowLatency();
     }
 
+    /** The connection to the server under it (see {@link Stream#socket}). */
+    java.net.Socket socket() {
+        return Transport.raw(v2 != null ? v2.socket(true) : chan != null ? chan.socket(true) : null);
+    }
+
     public void close() {
         if (closed) return;
         closed = true;

@@ -107,6 +107,7 @@ final class GrpcStream implements Stream {
             String sni = p.serverName();
             javax.net.ssl.SSLSocketFactory f = p.insecure ? Transport.pinnedFactory(sni, p.port) : Transport.factory();
             javax.net.ssl.SSLSocket ss = (javax.net.ssl.SSLSocket) f.createSocket(raw, sni, p.port, true);
+            Transport.over(ss, raw);
             ss.setUseClientMode(true);
             try {
                 javax.net.ssl.SSLParameters sp = ss.getSSLParameters();
@@ -427,4 +428,6 @@ final class GrpcStream implements Stream {
     }
 
     @Override public void lowLatency() { Transport.lowLatency(sock); }
+
+    @Override public Socket socket(boolean up) { return sock; }
 }

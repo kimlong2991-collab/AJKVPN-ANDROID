@@ -12,12 +12,12 @@ use std::sync::{Condvar, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
 pub const RX_MAX: usize = 256 * 1024;
-pub const TX_MAX: usize = 256 * 1024;
+pub const TX_MAX: usize = 512 * 1024;
 /// Most a Java thread copies while it holds the connection.
-const CHUNK: usize = 16 * 1024;
+const CHUNK: usize = 64 * 1024;
 const WS: u8 = 4; // our window scale
 /// Largest piece handed to the kernel at once (see `Engine::big`).
-const BIG: usize = 16 * 1024;
+const BIG: usize = 32 * 1024;
 const RTO: u64 = 120;
 const RTO_MAX: u64 = 5000;
 /// The kernel answers in microseconds; silent for this long while something waits = the app's side is gone.

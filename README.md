@@ -6,6 +6,7 @@ transports, none / TLS security, optional **HTTP proxy + payload** (WS + None / 
 ## Engine (1.5.4)
 
 `rust/ajaktun` (`libajaktun.so`) is the TUN engine: raw IP packets of the VPN interface <-> the app's connections, for every server type.
+`core/GameGuard.java` keeps the ping low while a game runs next to a download (CHANGELOG 1.5.5).
 If it does not start, `rust/ajkcore` (`libajkcore.so`) is used, then the Java engine. See CHANGELOG 1.5.4 and 1.4.0.
 
 Build:

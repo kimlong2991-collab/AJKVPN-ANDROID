@@ -68,10 +68,13 @@ final class HttpUpgradeStream implements Stream {
         }
     }
 
+    private int size = 16384;                                    // full buffers = a fast download: larger ones, fewer calls
+
     byte[] readSome() throws IOException {
-        byte[] b = new byte[16384];
+        byte[] b = new byte[size];
         int n = in.read(b);
         if (n < 0) throw new EOFException("httpupgrade closed");
+        size = n == b.length ? 65536 : n < 16384 ? 16384 : size;
         if (n == b.length) return b;
         byte[] r = new byte[n];
         System.arraycopy(b, 0, r, 0, n);
@@ -95,4 +98,6 @@ final class HttpUpgradeStream implements Stream {
     }
 
     @Override public void lowLatency() { Transport.lowLatency(sock); }
+
+    @Override public Socket socket(boolean up) { return sock; }
 }

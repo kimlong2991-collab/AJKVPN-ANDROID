@@ -125,6 +125,7 @@ final class V2XhttpStream implements Stream {
             String sni = p.serverName();
             javax.net.ssl.SSLSocketFactory f = p.insecure ? Transport.pinnedFactory(sni, p.port) : Transport.factory();
             javax.net.ssl.SSLSocket ss = (javax.net.ssl.SSLSocket) f.createSocket(raw, sni, p.port, true);
+            Transport.over(ss, raw);
             ss.setUseClientMode(true);
             try { javax.net.ssl.SSLParameters sp = ss.getSSLParameters(); sp.setApplicationProtocols(new String[]{"h2"}); ss.setSSLParameters(sp); } catch (Throwable ignored) {}
             ss.setSoTimeout(Transport.HANDSHAKE_TIMEOUT_MS);
@@ -359,4 +360,6 @@ final class V2XhttpStream implements Stream {
     }
 
     @Override public void lowLatency() { Transport.lowLatency(sock); }
+
+    @Override public Socket socket(boolean up) { return sock; }
 }

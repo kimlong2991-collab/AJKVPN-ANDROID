@@ -71,5 +71,11 @@ public final class AjakTun {
     /** Waits for datagrams; whole records [length 2][src 4][dst 4][sport 2][dport 2][data]. Returns the bytes, 0 = stopped. */
     static native int nativeUdpRead(int engine, byte[] b, int max);
 
+    /** setsockopt with a number, on a socket of ours. False = this kernel does not have it. */
+    static native boolean nativeSetOpt(int fd, int level, int name, int value);
+
+    /** Round trip of a TCP connection as the kernel measures it, in microseconds; upper 32 bits: the lowest so far. 0 = unknown. */
+    static native long nativeRtt(int fd);
+
     static native void nativeUdpWrite(int engine, int fromIp, int fromPort, int toIp, int toPort, byte[] b, int len);
 }

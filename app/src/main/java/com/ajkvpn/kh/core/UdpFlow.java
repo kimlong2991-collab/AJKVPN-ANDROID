@@ -19,6 +19,8 @@ final class UdpFlow {
         void received(UdpFlow f, byte[] d) throws IOException;
         void sent(int bytes);
         void closed(UdpFlow f);
+        /** Open: the connection its packets travel on. */
+        default void opened(UdpTunnel t) { }
     }
 
     static final long STALE_MS = 400;
@@ -114,6 +116,7 @@ final class UdpFlow {
                     if (!closed) {
                         tunnel = t;
                         openedAt = now();
+                        owner.opened(t);
                         return t;
                     }
                 }

@@ -65,6 +65,12 @@ public final class Tunnel {
         return d.length == 0 ? null : d;
     }
 
+    /** See {@link Stream#socket}. */
+    java.net.Socket socket(boolean up) {
+        java.net.Socket s = v2 != null ? v2.socket(up) : sock != null ? sock : chan != null ? chan.socket(up) : null;
+        return Transport.raw(s);
+    }
+
     public void close() {
         if (closed) return;
         closed = true;

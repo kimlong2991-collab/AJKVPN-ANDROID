@@ -325,6 +325,12 @@ final class XhttpStream implements Stream {
 
     private volatile boolean low;
 
+    @Override public Socket socket(boolean up) {
+        if (!up) return downSock;
+        for (Socket s : upSocks) return s;
+        return null;
+    }
+
     private static void closeQuiet(Socket s) {
         if (s != null) try { s.close(); } catch (IOException ignored) { }
     }

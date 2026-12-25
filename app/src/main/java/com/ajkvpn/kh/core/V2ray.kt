@@ -42,6 +42,7 @@ internal class V2Conn private constructor(private val p: Profile) {
     private lateinit var send: (ByteArray) -> Unit
     private lateinit var closer: () -> Unit
     private var low: () -> Unit = {}
+    private var sock: (Boolean) -> java.net.Socket? = { null }
     private var udp = false
     private val vmess = p.proto == "vmess"
     private val rnd = SecureRandom()
@@ -63,6 +64,7 @@ internal class V2Conn private constructor(private val p: Profile) {
                 send = { w.write(it, 0, it.size) }
                 closer = { w.close() }
                 low = { w.lowLatency() }
+                sock = { up -> w.socket(up) }
             }
             "httpupgrade" -> {
                 val h = HttpUpgradeStream.open(p)
@@ -71,6 +73,7 @@ internal class V2Conn private constructor(private val p: Profile) {
                 send = { h.write(it, 0, it.size) }
                 closer = { h.close() }
                 low = { h.lowLatency() }
+                sock = { up -> h.socket(up) }
             }
             "grpc" -> {
                 val g = GrpcStream.open(p)
@@ -79,6 +82,7 @@ internal class V2Conn private constructor(private val p: Profile) {
                 send = { g.write(it, 0, it.size) }
                 closer = { g.close() }
                 low = { g.lowLatency() }
+                sock = { up -> g.socket(up) }
             }
             "xhttp", "splithttp" -> {
                 val x = V2XhttpStream.open(p)
@@ -87,6 +91,7 @@ internal class V2Conn private constructor(private val p: Profile) {
                 send = { x.write(it, 0, it.size) }
                 closer = { x.close() }
                 low = { x.lowLatency() }
+                sock = { up -> x.socket(up) }
             }
             else -> {
                 val s = Transport.connect(p)
@@ -94,10 +99,17 @@ internal class V2Conn private constructor(private val p: Profile) {
                 val i = DataInputStream(s.getInputStream())
                 val o = s.getOutputStream()
                 readExact = { i.readFully(it) }
-                readSome = { val b = ByteArray(16384); val n = i.read(b); if (n <= 0) null else b.copyOf(n) }
+                var size = 16384                                  // full buffers = a fast download: larger ones, fewer calls
+                readSome = {
+                    val b = ByteArray(size)
+                    val n = i.read(b)
+                    size = if (n == b.size) 65536 else if (n < 16384) 16384 else size
+                    if (n <= 0) null else if (n == b.size) b else b.copyOf(n)
+                }
                 send = { o.write(it); o.flush() }
                 closer = { s.close() }
                 low = { Transport.lowLatency(s) }
+                sock = { s }
             }
         }
     }
@@ -255,6 +267,9 @@ internal class V2Conn private constructor(private val p: Profile) {
 
     /** Game / call traffic: see [Stream.lowLatency]. */
     fun lowLatency() = low()
+
+    /** See [Stream.socket]. */
+    fun socket(up: Boolean): java.net.Socket? = sock(up)
 
     /** The VLESS / VMess request on a connection made by [dial]. Closes it on failure. */
     @Throws(IOException::class)

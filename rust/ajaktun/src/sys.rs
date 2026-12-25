@@ -30,6 +30,8 @@ extern "C" {
     fn poll(fds: *mut PollFd, n: NFds, timeout: i32) -> i32;
     fn fcntl(fd: i32, cmd: i32, ...) -> i32;
     fn eventfd(init: u32, flags: i32) -> i32;
+    fn setsockopt(fd: i32, level: i32, name: i32, val: *const i32, len: u32) -> i32;
+    fn getsockopt(fd: i32, level: i32, name: i32, val: *mut u32, len: *mut u32) -> i32;
     fn setpriority(which: i32, who: u32, prio: i32) -> i32;
 }
 
@@ -110,4 +112,18 @@ impl Wake {
 /// The calling thread runs before the app's normal threads (Android lets an app go down to -20; elsewhere it just fails).
 pub fn urgent() {
     unsafe { setpriority(0, 0, -16) };
+}
+
+pub fn set_opt(fd: RawFd, level: i32, name: i32, val: i32) -> bool {
+    unsafe { setsockopt(fd, level, name, &val, 4) == 0 }
+}
+
+/// Smoothed and lowest round trip of a TCP connection in microseconds, 0 = unknown.
+pub fn rtt(fd: RawFd) -> (u32, u32) {
+    let mut info = [0u32; 64]; // struct tcp_info: tcpi_rtt is 68 bytes in, tcpi_min_rtt (Linux 4.6) 148
+    let mut n = 256;
+    if unsafe { getsockopt(fd, 6, 11, info.as_mut_ptr(), &mut n) } != 0 || n < 72 {
+        return (0, 0);
+    }
+    (info[17], if n >= 152 && info[37] != u32::MAX { info[37] } else { 0 })
 }

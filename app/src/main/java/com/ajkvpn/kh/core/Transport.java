@@ -56,6 +56,12 @@ final class Transport {
         bigSnd = w;
     }
 
+    /** The phone grants large fixed receive buffers. */
+    static boolean bigReceive() {
+        probeBuffers();
+        return bigRcv;
+    }
+
     /** Overridable for tests. On Android the default verifier is the platform one. */
     static volatile HostnameVerifier hostnameVerifier = null;
 
@@ -319,6 +325,17 @@ final class Transport {
         return raw;
     }
 
+    /** The TCP socket under each TLS one: only that has kernel options. */
+    private static final java.util.Map<Socket, Socket> UNDER =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<Socket, Socket>());
+
+    static void over(Socket tls, Socket raw) { UNDER.put(tls, raw); }
+
+    static Socket raw(Socket s) {
+        Socket r = s == null ? null : UNDER.get(s);
+        return r != null ? r : s;
+    }
+
     /** TLS on top of an open socket (SNI + certificate check of the profile). Closes [raw] on failure. */
     private static Socket tlsOver(Socket raw, Profile p) throws IOException {
         try {
@@ -326,6 +343,7 @@ final class Transport {
             SSLSocketFactory f = p.insecure ? pinnedFactory(sni, p.port) : factory();
             SSLSocket ss = (SSLSocket) f.createSocket(raw, sni, p.port, true);
             ss.setUseClientMode(true);
+            over(ss, raw);
             ss.setSoTimeout(HANDSHAKE_TIMEOUT_MS);
             ss.startHandshake();
             if (!p.insecure) {
