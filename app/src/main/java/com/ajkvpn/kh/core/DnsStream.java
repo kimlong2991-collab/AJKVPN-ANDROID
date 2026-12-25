@@ -3,8 +3,6 @@ package com.ajkvpn.kh.core;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
-import java.net.DatagramPacket;
-import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.security.SecureRandom;
@@ -64,8 +62,6 @@ final class DnsStream implements Stream {
     private static final double SCALE0 = 1.0, SCALE_MIN = 0.15;   // was 0.06: 46 polls for the whole app, far too few to recover
     /** Seconds after the last cut before the common factor creeps back up even when there is little traffic to judge by. */
     private static final double SCALE_HEAL_S = 3.0;
-    /** The shared UDP socket is replaced for new sessions after this long: some carriers slow down one long-lived UDP flow. */
-    private static final double HUB_MAX_AGE_S = 180.0;
     private static final double ADAPT_S = 0.30;      // how often the common factor is re-evaluated
     private static final double LOSS_HI = 0.08, LOSS_LO = 0.02;
     private static final int MIN_PIPE = 6;           // a session always keeps this much so it can never starve
@@ -113,7 +109,7 @@ final class DnsStream implements Stream {
         G_SCALE = SCALE0;
         G_CUT_AT = 0;
         synchronized (G_SEEN) { G_SEEN[0] = G_OK.get(); G_SEEN[1] = G_LOSS.get(); }
-        Hub.retireAll();
+        Hub.renewAll();
     }
 
     /** Re-evaluates the common factor at most every ADAPT_S seconds (whichever session gets here first does it). */
@@ -139,6 +135,7 @@ final class DnsStream implements Stream {
             return;
         }
         double rate = (double) dLoss / (double) n;
+        if (rate > 0.25) Hub.lossyAll();                       // the carrier may be slowing these ports down
         if (rate > LOSS_HI) { sc = Math.max(SCALE_MIN, sc * 0.6); G_CUT_AT = t; }
         else if (rate < LOSS_LO) sc = Math.min(1.0, sc + 0.1);
         else if (t - G_CUT_AT > SCALE_HEAL_S) sc = Math.min(1.0, sc + 0.02);   // steady light loss (2-8 %) no longer pins it low
@@ -201,7 +198,6 @@ final class DnsStream implements Stream {
     private final String tag;                   // type=dns2: short local token (never resolved, matched server-side)
     private final int qtype;
     private final InetSocketAddress resolver;
-    private final DatagramSocket socket;
     private final int chunk;                    // payload bytes per query, sized to the zone
 
     // ---- everything below is guarded by [this]
@@ -254,7 +250,7 @@ final class DnsStream implements Stream {
     private final Object wakeLock = new Object();
     private boolean wakeFlag = false;
     private final Thread sendT;
-    private final Hub hub;                      // one UDP socket + one receive thread for all sessions
+    private final Hub hub;                      // the UDP ports, shared by all sessions
 
     /** Priority session: carries the app's own DNS lookups (UDP command). Not part of the shared budget and never backs off. */
     private final boolean prio;
@@ -291,10 +287,9 @@ final class DnsStream implements Stream {
         lastAct = t;
         double g0 = G_RTT;
         if (g0 > 0.2) cwnd = Math.min(96.0, CWND0 * Math.min(4.0, g0 / 0.15));   // long path: a bigger first flight (slow start costs one RTT per doubling)
-        // Both dns and dns2: ONE UDP socket and ONE receive thread for all sessions. Apps like TikTok open dozens of
-        // connections; a socket + thread each looks like a flood to carriers. Answers are routed by session id.
+        // Both dns and dns2: a few UDP ports for all sessions. Apps like TikTok open dozens of connections; a socket + thread
+        // each looks like a flood to carriers. Answers are routed by session id.
         hub = Hub.acquire(resolver, qtype);
-        socket = hub.sock;
         hub.register(sid, this);
         sendT = new Thread(new Runnable() { public void run() { sendLoop(); } }, "ajk-dns-send");
         sendT.setDaemon(true);
@@ -304,46 +299,32 @@ final class DnsStream implements Stream {
     }
 
     /**
-     * AJKDNS2 shared UDP socket. One per resolver address + record type. Answers are routed to the session by the 4-byte
-     * session id inside the AJK packet. If the socket breaks, every session on it fails (the app reconnects on a new socket).
+     * The shared UDP ports ({@link UdpPorts}) of one resolver address + record type. Answers are routed to the session by the 4-byte
+     * session id inside the AJK packet, so sessions live on when the ports change.
      */
-    private static final class Hub {
+    private static final class Hub implements UdpPorts.Receiver {
         private static final HashMap<String, Hub> HUBS = new HashMap<String, Hub>();
-        final DatagramSocket sock;
+        private final UdpPorts ports;
         private final String key;
         private final int qtype;
         private final HashMap<Integer, DnsStream> map = new HashMap<Integer, DnsStream>();
-        private boolean retired;
         private int users;
-        private final double born = now();
 
         private Hub(String key, InetSocketAddress addr, int qtype) throws IOException {
             this.key = key;
             this.qtype = qtype;
-            sock = new DatagramSocket();
-            try { sock.setReceiveBufferSize(16 * 1024 * 1024); } catch (Exception ignored) {}
-            try { sock.setSendBufferSize(16 * 1024 * 1024); } catch (Exception ignored) {}
-            Thread t = new Thread(new Runnable() { public void run() { loop(); } }, "ajk-dns2-hub");
-            t.setDaemon(true);
-            t.start();
+            ports = new UdpPorts(addr, "ajk-dns2-hub", this);
         }
 
         static Hub acquire(InetSocketAddress addr, int qtype) throws IOException {
             String k = addr.getAddress().getHostAddress() + ":" + addr.getPort() + "/" + qtype;
             synchronized (HUBS) {
                 Hub h = HUBS.get(k);
-                // old socket: new sessions get a fresh one (new source port, new NAT mapping); current sessions keep theirs
-                if (h != null && !h.retired && now() - h.born > HUB_MAX_AGE_S) {
-                    h.retired = true;
-                    HUBS.remove(k);
-                    if (h.users <= 0) h.sock.close();
-                    h = null;
-                }
-                if (h == null || h.retired) {
+                if (h == null) {
                     h = new Hub(k, addr, qtype);
                     HUBS.put(k, h);
                 }
-                h.users++;                              // counted now so the socket is not closed between acquire and register
+                h.users++;                              // counted now so the ports are not closed between acquire and register
                 return h;
             }
         }
@@ -360,56 +341,31 @@ final class DnsStream implements Stream {
             synchronized (HUBS) {
                 if (map.get(idOf(sid)) == s) map.remove(idOf(sid));
                 if (--users <= 0) {
-                    retired = true;
                     if (HUBS.get(key) == this) HUBS.remove(key);
-                    sock.close();
+                    ports.close();
                 }
             }
         }
 
-        static void retireAll() {
-            synchronized (HUBS) {
-                for (Hub h : HUBS.values()) h.retired = true;
-                HUBS.clear();
-            }
+        static void renewAll() {
+            synchronized (HUBS) { for (Hub h : HUBS.values()) h.ports.renew(); }
         }
 
-        /** Stop handing this socket to new sessions (current ones keep it until they close). */
-        void retire() {
-            synchronized (HUBS) {
-                retired = true;
-                if (HUBS.get(key) == this) HUBS.remove(key);
-            }
+        static void lossyAll() {
+            synchronized (HUBS) { for (Hub h : HUBS.values()) h.ports.lossy(); }
         }
 
-        private void loop() {
-            byte[] buf = new byte[8192];
-            while (true) {
-                DatagramPacket dp;
-                try {
-                    dp = new DatagramPacket(buf, buf.length);
-                    sock.receive(dp);
-                } catch (IOException e) {
-                    if (sock.isClosed()) return;
-                    retire();
-                    ArrayList<DnsStream> all;
-                    synchronized (HUBS) { all = new ArrayList<DnsStream>(map.values()); }
-                    for (DnsStream s : all) s.fail(e);
-                    return;
-                }
-                try {
-                    byte[] d = Arrays.copyOf(dp.getData(), dp.getLength());
-                    byte[] txt = parseAnswer(d, qtype);
-                    if (txt == null || d.length < 2) continue;
-                    Packet p = parsepkt(qtype == QTYPE_NULL ? txt : b64decode(txt));
-                    DnsStream s;
-                    synchronized (HUBS) { s = map.get(idOf(p.sid)); }
-                    if (s != null) s.onPacket(p, ((d[0] & 0xff) << 8) | (d[1] & 0xff));
-                } catch (IOException ignored) {
-                    // one foreign / hijacked answer: drop it, keep every other session alive
-                } catch (RuntimeException ignored) {
-                    // malformed DNS traffic: keep listening
-                }
+        @Override public void received(byte[] buf, int n) {
+            try {
+                byte[] d = Arrays.copyOf(buf, n);
+                byte[] txt = parseAnswer(d, qtype);
+                if (txt == null || d.length < 2) return;
+                Packet p = parsepkt(qtype == QTYPE_NULL ? txt : b64decode(txt));
+                DnsStream s;
+                synchronized (HUBS) { s = map.get(idOf(p.sid)); }
+                if (s != null) s.onPacket(p, ((d[0] & 0xff) << 8) | (d[1] & 0xff));
+            } catch (IOException ignored) {
+                // one foreign / hijacked answer: drop it, keep every session alive
             }
         }
     }
@@ -1277,12 +1233,7 @@ final class DnsStream implements Stream {
         int txid = o.txid >= 0 ? o.txid : (RND.nextInt() & 0xffff);
         String qname = dns2 ? qnameFromRawDns2(o.pkt) : qnameFromRaw(o.pkt, zone);
         byte[] wire = query(txid, qname, qtype);
-        try {
-            socket.send(new DatagramPacket(wire, wire.length, resolver));
-        } catch (IOException e) {
-            hub.retire();                                   // e.g. network switch: the next session opens a new socket
-            throw e;
-        }
+        hub.ports.send(wire, wire.length);
     }
 
     private void sendLoop() {

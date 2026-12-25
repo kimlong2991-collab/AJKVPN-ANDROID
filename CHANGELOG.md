@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.6 – switching servers, and DNS / DNS2 / VDNS that stay fast
+* versionCode 60, versionName 1.5.6.
+* Switching servers: the old session ends completely before the new one starts, and the old VPN interface stays until the new one is up.
+  Before, both ran at the same time: apps could fall out of the VPN for a moment and hang there, and the old session could close
+  connections of the new one ("connected", no internet).
+* DNS / DNS2 / VDNS (UDP): queries leave from 4 ports in turn (`core/UdpPorts.java`), each port is replaced after 30-52 s or 8 MB, and all
+  at once when answers go missing. App connections stay open. Before, everything used one port; networks that slow down one long UDP
+  connection made it slow until airplane mode. Works with the servers as they are.
+* VDNS: a silent server no longer blocks the opening of another one (up to 15 s), a network change ends a tunnel that is just being opened,
+  tunnels left over from ping tests close after 15 s.
+* A connection attempt that is cancelled closes its client.
+* Measured on an emulated 60/20 Mbit/s link that slows each UDP port to 1.5 Mbit/s after 10 MB, before -> now: DNS2 1.2 -> 49 Mbit/s,
+  VDNS 0.1 -> 29 Mbit/s. Without such a limit the speed is the same as before.
+* Tests: `jvm-tests` `UdpPortsTest`.
+
 ## 1.5.5 – low ping while something downloads (4G / 5G)
 * versionCode 59, versionName 1.5.5.
 * Game guard (`core/GameGuard.java`): while a game or call runs, other downloads and uploads get only as much under way as the link needs,

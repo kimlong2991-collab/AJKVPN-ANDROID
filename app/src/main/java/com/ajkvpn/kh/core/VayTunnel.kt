@@ -2,8 +2,6 @@ package com.ajkvpn.kh.core
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.DatagramPacket
-import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
@@ -54,6 +52,7 @@ private const val HANDSHAKE_TIMEOUT_MS = 15_000L
 // blocks forever once the KCP send window is full of unacknowledged packets -- exactly what a dead path causes -- so the
 // shared tunnel was never declared dead and every app stayed without internet until the VPN was reconnected.
 private const val DEAD_MS = 20_000L
+private const val UNUSED_S = 15
 
 /** Blocking, thread-safe wrapper around [VayKcp]: a reliable byte stream plus the outgoing datagram queue. */
 internal class VayKcpConn(conv: Int, mtu: Int, sndWindow: Int, rcvWindow: Int) {
@@ -245,7 +244,7 @@ internal fun writeMsg(kcp: VayKcpConn, m: ByteArray) {
 
 // ------------------------------------------------------------------------------------------------------------- smux v2
 /** smux protocol v2 client session over the Noise channel. */
-internal class VaySmuxSession(private val kcp: VayKcpConn, private val inp: VayNoiseIn, private val outp: VayNoiseOut) {
+internal class VaySmuxSession(private val kcp: VayKcpConn, private val inp: VayNoiseIn, private val outp: VayNoiseOut, private val keep: () -> Boolean) {
     private val streams = java.util.concurrent.ConcurrentHashMap<Int, VaySmuxStream>()
     private val wlock = Any()
     private val nextId = AtomicInteger(1)
@@ -261,10 +260,13 @@ internal class VaySmuxSession(private val kcp: VayKcpConn, private val inp: VayN
 
     /** Independent of the writers (which can block on a full send window): closes a tunnel that hears nothing. */
     private fun watchdogLoop() {
+        var unused = 0
         while (!isClosed) {
             Thread.sleep(1000)
             val quiet = (System.nanoTime() - kcp.lastInputNs) / 1_000_000L
             if (quiet > DEAD_MS) return                      // daemon() closes the session: the next open() builds a new one
+            if (streams.isNotEmpty() || keep()) unused = 0
+            else if (++unused > UNUSED_S) return             // left over from a ping test: it only took bandwidth from the VPN's own tunnel
         }
     }
 
@@ -480,36 +482,13 @@ private fun hostPort(s: String, def: Int): Pair<String, Int> {
     return Pair(x, def)
 }
 
-private class UdpLink(host: String, port: Int, private val onResp: (ByteArray) -> Unit, private val onFail: () -> Unit) : VayLink {
-    private val sock = DatagramSocket()
-    @Volatile private var closed = false
+private class UdpLink(host: String, port: Int, private val onResp: (ByteArray) -> Unit) : VayLink {
+    private val ports = UdpPorts(InetSocketAddress(InetAddress.getByName(host), port), "vay-udp-rx") { d, n -> onResp(d.copyOf(n)) }
 
-    init {
-        sock.connect(InetSocketAddress(InetAddress.getByName(host), port))
-        sock.receiveBufferSize = 4 shl 20
-        sock.sendBufferSize = 1 shl 20
-        val t = Thread({
-            val buf = ByteArray(4096)
-            val pkt = DatagramPacket(buf, buf.size)
-            while (!closed) {
-                try {
-                    pkt.length = buf.size
-                    sock.receive(pkt)
-                    onResp(buf.copyOf(pkt.length))
-                } catch (e: java.net.PortUnreachableException) {
-                    try { Thread.sleep(100) } catch (x: InterruptedException) { }
-                } catch (e: Exception) { if (!closed) onFail(); break }
-            }
-        }, "vay-udp-rx")
-        t.isDaemon = true
-        t.start()
-    }
+    // A query that cannot be sent (no network for a moment) is a lost one: KCP sends it again, and the watchdog ends a dead tunnel.
+    override fun send(query: ByteArray) { try { ports.send(query, query.size) } catch (e: IOException) { } }
 
-    override fun send(query: ByteArray) {
-        try { sock.send(DatagramPacket(query, query.size)) } catch (e: java.net.PortUnreachableException) { } catch (e: IOException) { if (!closed) onFail() }
-    }
-
-    override fun close() { closed = true; sock.close() }
+    override fun close() = ports.close()
 }
 
 private class DotLink(host: String, port: Int, private val onResp: (ByteArray) -> Unit, private val onFail: () -> Unit) : VayLink {
@@ -612,7 +591,10 @@ internal class VayTunnel private constructor(val session: VaySmuxSession, privat
         private val rnd = SecureRandom()
 
         /** [target]: "host[:port]" (UDP), "tls://host[:port]" (DoT) or "https://host/path" (DoH). */
-        fun connect(domainStr: String, recordStr: String, pubkeyHex: String, target: String): VayTunnel {
+        fun connect(
+            domainStr: String, recordStr: String, pubkeyHex: String, target: String,
+            keep: () -> Boolean = { true }, opening: (VayKcpConn) -> Unit = { }
+        ): VayTunnel {
             val domain = VayDnsMsg.parseName(domainStr)
             val rtype = VayDnsMsg.recordType(recordStr)
             val pub = NoiseInitiator.unhex(pubkeyHex) ?: throw IOException("VDNS public key must be 64 hex characters")
@@ -621,6 +603,7 @@ internal class VayTunnel private constructor(val session: VaySmuxSession, privat
             if (mtu < 25) throw IOException("VDNS domain too long: KCP MTU would be $mtu")
             val cid = ByteArray(CLIENT_ID_LEN).also { rnd.nextBytes(it) }
             val kcp = VayKcpConn(rnd.nextInt(), mtu, KCP_SND_WINDOW, KCP_RCV_WINDOW)
+            opening(kcp)
             val polls = AtomicInteger(0)
             val lastDataNs = java.util.concurrent.atomic.AtomicLong(0L)
             val dead = AtomicBoolean(false)
@@ -651,7 +634,7 @@ internal class VayTunnel private constructor(val session: VaySmuxSession, privat
                         val hp = hostPort(target.substringAfter("://"), 853)
                         DotLink(hp.first, hp.second, onResp, failure)
                     }
-                    else -> { val hp = hostPort(target, 53); UdpLink(hp.first, hp.second, onResp, failure) }
+                    else -> { val hp = hostPort(target, 53); UdpLink(hp.first, hp.second, onResp) }
                 }
             } catch (e: IOException) { kcp.close(); throw e }
 
@@ -702,7 +685,7 @@ internal class VayTunnel private constructor(val session: VaySmuxSession, privat
                 writeMsg(kcp, ini.firstMessage())
                 val m2 = readMsg(kcp, HANDSHAKE_TIMEOUT_MS)
                 val (send, recv) = ini.readSecond(m2)
-                val sess = VaySmuxSession(kcp, VayNoiseIn(kcp, recv), VayNoiseOut(kcp, send))
+                val sess = VaySmuxSession(kcp, VayNoiseIn(kcp, recv), VayNoiseOut(kcp, send), keep)
                 return VayTunnel(sess, kcp, link)
             } catch (e: SocketTimeoutException) {
                 kcp.close(); link.close()
@@ -717,7 +700,15 @@ internal class VayTunnel private constructor(val session: VaySmuxSession, privat
 
 /** Entry point used by [AjkClient]: shared tunnels keyed by server, one smux stream per connection. */
 object VayDns {
-    private val tunnels = HashMap<String, VayTunnel>()
+    /** One server. Only those who want THIS server wait while it is opened: a dead one takes 15 s to give up. */
+    private class Slot(val key: String) {
+        @Volatile var tunnel: VayTunnel? = null
+        @Volatile var opening: VayKcpConn? = null
+        @Volatile var dropped = false
+    }
+
+    private val slots = HashMap<String, Slot>()
+    @Volatile private var keepKey: String? = null
 
     private fun target(p: Profile): String {
         val r = p.resolver.trim()
@@ -726,38 +717,55 @@ object VayDns {
         return a + ":" + p.port
     }
 
+    private fun key(p: Profile) = p.host + "|" + p.pubkey + "|" + p.dnsType + "|" + target(p)
+
+    /** The VPN's own server: its tunnel stays open. Others (ping tests) end when nobody has used them for a while. */
+    @JvmStatic
+    fun keep(p: Profile) { keepKey = key(p) }
+
     @JvmStatic
     @Throws(IOException::class)
     fun open(p: Profile): VaySmuxStream {
-        val key = p.host + "|" + p.pubkey + "|" + p.dnsType + "|" + target(p)
-        for (attempt in 0 until 2) {
-            val t: VayTunnel = synchronized(this) {
-                val ex = tunnels[key]
-                if (ex != null && ex.alive) {
-                    ex
-                } else {
+        val key = key(p)
+        for (attempt in 0 until 3) {
+            val slot = synchronized(this) { slots.getOrPut(key) { Slot(key) } }
+            val t: VayTunnel = synchronized(slot) {
+                val ex = slot.tunnel
+                if (slot.dropped) null
+                else if (ex != null && ex.alive) ex
+                else {
                     ex?.close()
-                    val n = VayTunnel.connect(p.host, p.dnsType, p.pubkey, target(p))
-                    tunnels[key] = n
-                    n
+                    val n = try {
+                        VayTunnel.connect(p.host, p.dnsType, p.pubkey, target(p), { keepKey == key }) {
+                            slot.opening = it
+                            if (slot.dropped) it.close()
+                        }
+                    } finally {
+                        slot.opening = null
+                    }
+                    slot.tunnel = n
+                    if (slot.dropped) { n.close(); null } else n
                 }
-            }
+            } ?: continue                                     // the network changed meanwhile: from the start
             try { return t.session.openStream() } catch (e: TooManyStreams) {
                 throw e                                       // the tunnel is fine, just busy: keep it for everyone else
             } catch (e: IOException) {
                 if (t.alive) throw e                          // not the tunnel's fault: never tear down a working tunnel
-                synchronized(this) { if (tunnels[key] === t) tunnels.remove(key) }
                 t.close()
-                if (attempt == 1) throw e
+                if (attempt == 2) throw e
             }
         }
         throw IOException("VDNS: cannot open stream")
     }
 
-    /** Drops every tunnel (network change / disconnect); the next open() builds a fresh one. */
+    /** Drops every tunnel (network change / disconnect), also one that is just being opened. Never waits. */
     @JvmStatic
     fun reset() {
-        val all = synchronized(this) { val l = ArrayList(tunnels.values); tunnels.clear(); l }
-        for (t in all) t.close()
+        val all = synchronized(this) { val l = ArrayList(slots.values); slots.clear(); l }
+        for (s in all) {
+            s.dropped = true
+            s.opening?.close()
+            s.tunnel?.close()
+        }
     }
 }

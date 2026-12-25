@@ -52,6 +52,7 @@ class AjkVpnService : VpnService() {
         const val EXTRA_ID = "server_id"
         private const val EXTRA_PICK = "smart_pick"
         private const val BAD_MS = 5 * 60_000L
+        private const val CLEANUP_MS = 3000L
         private const val CHANNEL = "vpn_status"
         private const val NOTIF_ID = 1
 
@@ -71,6 +72,10 @@ class AjkVpnService : VpnService() {
     private var session = 0                       // increments on every start; stale workers compare against it
     private var pfd: ParcelFileDescriptor? = null
     private var stack: DataPlane? = null
+    /** The clean-up of the last session; the next one starts when it is through. */
+    private var cleanup: Thread? = null
+    /** The interface of the last session: stays until the next one is up, so no app falls out of the VPN in between. */
+    private var oldTun: ParcelFileDescriptor? = null
     private var client: AjkClient? = null
     private var share: ShareProxy? = null         // hotspot guests
     private var rootShare: RootHotspot? = null    // hotspot guests with root: routed, no proxy
@@ -111,7 +116,7 @@ class AjkVpnService : VpnService() {
                 if (ok) main.post { if (alive(my)) tellAndroid() }
                 return ok
             }
-            override fun reset() = resetPath(c)
+            override fun reset() { if (alive(my)) resetPath(c) }      // never the connections of the next session
             override fun state(recovering: Boolean) {
                 main.post { if (alive(my)) { restoring = recovering; if (VpnState.status == Status.CONNECTED) updateNotificationSpeed() } }
             }
@@ -387,7 +392,7 @@ class AjkVpnService : VpnService() {
         if (list.isEmpty()) return false
         val my: Int
         synchronized(lock) {
-            closeResources()
+            closeResources(true)
             my = ++session
             running = true
             retries = 0
@@ -447,7 +452,7 @@ class AjkVpnService : VpnService() {
     private fun begin(entry: ServerEntry, tries: Int = 0) {
         val my: Int
         synchronized(lock) {
-            closeResources()
+            closeResources(true)
             my = ++session
             running = true
             retries = tries
@@ -476,7 +481,10 @@ class AjkVpnService : VpnService() {
     private fun alive(my: Int) = running && session == my
 
     private fun runVpn(my: Int, profile: Profile, dns: List<String>, bypassLan: Boolean, cc: Int, dnsCache: Boolean, tune: Tune) {
+        awaitCleanup()
+        if (!alive(my)) return
         addr = localIpv4()                               // from here on a change is noticed
+        var opened: AjkClient? = null
         val client: AjkClient
         val fast = retries == 0 && !VpnState.warp && profile.type != Profile.TYPE_DNS && profile.type != Profile.TYPE_DNS2 &&
             profile.type != Profile.TYPE_VAYDNS
@@ -485,6 +493,7 @@ class AjkVpnService : VpnService() {
             if (profile.isExpired()) throw java.io.IOException("This server has expired")
             if (!Store.allowedHere(profile)) throw java.io.IOException("This server is locked to another device")
             client = AjkClient(profile)
+            opened = client
             client.setCongestion(cc)                     // BBR / CUBIC requested from the server for every tunnel
             client.setLocalDns { phoneDns() }            // DNS switch off on V2RAY / SOCKS5
             AjkClient.resetPathState()                   // nothing learned on an earlier network / connection carries over
@@ -496,6 +505,7 @@ class AjkVpnService : VpnService() {
             // coming back after the app was killed (the network may not be up yet).
             if (!fast) client.probe("1.1.1.1", 443, 12000)
         } catch (e: Exception) {
+            opened?.shutdown()                           // its DNS / VDNS tunnel would go on in the background
             if (retries > 0 && alive(my) && e is IOException && !profile.notice && !profile.isExpired() && Store.allowedHere(profile)) {
                 retries--
                 try { Thread.sleep(5000) } catch (x: InterruptedException) { return }
@@ -505,7 +515,7 @@ class AjkVpnService : VpnService() {
             if (alive(my)) main.post { if (alive(my)) serverFailed(VpnState.serverId, hide(profile, friendly(e))) }
             return
         }
-        if (!alive(my)) return
+        if (!alive(my)) { client.shutdown(); return }
 
         // Cloudflare WARP on: its answer first, so "connected" is never shown for a dead WARP
         if (VpnState.warp) {
@@ -519,15 +529,20 @@ class AjkVpnService : VpnService() {
         // the network, which Facebook / TikTok need before they stop saying "no internet".
         val dnsUse = if (dns.isNotEmpty()) dns else vpsDns(profile)
         val tun = try {
-            establishTun(dnsUse, bypassLan, AjakTun.MTU)   // the built-in engines use the same
+            if (alive(my)) establishTun(dnsUse, bypassLan, AjakTun.MTU)   // the built-in engines use the same
+            else { client.shutdown(); return }
         } catch (e: Exception) {
+            client.shutdown()
             if (alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, "Could not create VPN interface: ${e.message}") }
             return
         }
         if (tun == null) {
+            client.shutdown()
             if (alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, "VPN permission was revoked") }
             return
         }
+
+        if (alive(my)) dropOldTun()
 
         // AjakTun first (libajaktun.so, our own Rust engine): raw IP packets of the VPN interface <-> the AJK client, for every
         // server type, without SOCKS5 or local ports. Any problem: the built-in engines below.
@@ -634,6 +649,7 @@ class AjkVpnService : VpnService() {
                     continue
                 }
                 if (++tries >= 3) break
+                if (!alive(my)) return@Thread
                 resetPath(client)
                 try { Thread.sleep(400L * tries) } catch (e: InterruptedException) { return@Thread }
             }
@@ -707,6 +723,7 @@ class AjkVpnService : VpnService() {
             if (tun == null && alive(my)) main.post { if (alive(my)) teardown(Status.ERROR, "VPN permission was revoked") }
             return
         }
+        dropOldTun()
         w.attach(FileOutputStream(tun.fileDescriptor))
         client.enablePool(true)                          // hotspot guests use it
         registerNetWatch(my)
@@ -889,8 +906,17 @@ class AjkVpnService : VpnService() {
         }
     }
 
-    /** Releases the tun + stack. Must be called with [lock] or from [teardown]. */
-    private fun closeResources() {
+    /**
+     * Releases the tun + stack. Must be called with [lock] or from [teardown].
+     *
+     * [next]: another session follows (server switched). Before, the old interface was closed while the new one was being opened, and
+     * which came first was luck. When the old one went first, the apps fell back to the phone's own network for a moment, opened their
+     * connections there and hung on them: "connected", but no internet. Now:
+     *  1. the engine ends every connection of the apps (they connect again at once), with the interface still up to tell them;
+     *  2. the old client is closed, so it cannot disturb the new one (they share UDP ports, the VDNS tunnel, addresses);
+     *  3. the new session starts ([awaitCleanup]) and only its new interface takes the place of the old one ([dropOldTun]).
+     */
+    private fun closeResources(next: Boolean = false) {
         running = false
         unregisterNetWatch()
         main.removeCallbacks(ticker)
@@ -904,13 +930,32 @@ class AjkVpnService : VpnService() {
         stack = null
         pfd = null
         client = null
-        Thread {
-            sh?.stop()
-            try { c?.shutdown() } catch (ignored: Exception) { }
-            try { s?.stop() } catch (ignored: Exception) { }
-            try { p?.close() } catch (ignored: IOException) { }
-        }.start()
+        if (next) {
+            if (p != null) { closeTun(oldTun); oldTun = p }
+        } else {
+            closeTun(oldTun)
+            oldTun = null
+        }
+        val before = cleanup
+        cleanup = Thread({
+            try { before?.join(CLEANUP_MS) } catch (ignored: InterruptedException) { }
+            try { s?.stop() } catch (ignored: Throwable) { }
+            try { c?.shutdown() } catch (ignored: Throwable) { }
+            try { sh?.stop() } catch (ignored: Throwable) { }
+            if (!next) closeTun(p)
+        }, "ajk-cleanup").apply { start() }
     }
+
+    private fun closeTun(p: ParcelFileDescriptor?) { try { p?.close() } catch (ignored: IOException) { } }
+
+    /** Session thread: the last session is really over (normally a few ms; never waits long for a hanging one). */
+    private fun awaitCleanup() {
+        val t = synchronized(lock) { cleanup } ?: return
+        try { t.join(CLEANUP_MS) } catch (ignored: InterruptedException) { }
+    }
+
+    /** The new interface is up. */
+    private fun dropOldTun() { synchronized(lock) { closeTun(oldTun); oldTun = null } }
 
     private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
 

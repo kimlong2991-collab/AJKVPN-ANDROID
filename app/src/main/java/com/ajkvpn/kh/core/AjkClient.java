@@ -335,7 +335,10 @@ public final class AjkClient implements Upstream {
     /** The phone network's own resolvers; used by V2RAY / SOCKS5 servers, which cannot answer [VDNS]. */
     public void setLocalDns(java.util.concurrent.Callable<java.util.List<java.net.InetAddress>> c) {
         localDns = c;
-        if (profile.isVayDns()) vayOwner = this;                 // the VPN's client, not one of a ping test
+        if (profile.isVayDns()) {                                // the VPN's client, not one of a ping test
+            vayOwner = this;
+            VayDns.keep(profile);
+        }
     }
 
     private boolean isLocalDns(String host, int port) {
