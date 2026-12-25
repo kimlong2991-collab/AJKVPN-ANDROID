@@ -103,6 +103,11 @@ final class DnsProxy {
         probeFailMs = slow ? 5000 : 1000;
     }
 
+    private final AtomicInteger failed = new AtomicInteger();
+
+    /** Lookups in a row without any answer. */
+    int failedInARow() { return failed.get(); }
+
     /** When the last lookup of an app came in (System.currentTimeMillis()). */
     long lastQueryAt() { return lastQuery; }
 
@@ -149,6 +154,7 @@ final class DnsProxy {
     private void failPending(Pending p) {
         if (p.probe || p.ip == 0) return;
         if (!p.done.compareAndSet(false, true)) return;
+        failed.incrementAndGet();
         st.sendUdp(p.from, 53, p.ip, p.port, shortReply(p.q, 2));
         if (p.qk == null) return;
         refreshing.remove(p.qk);
@@ -253,6 +259,7 @@ final class DnsProxy {
         if (stopped) return;
         refreshing.clear();
         flights.clear();
+        failed.set(0);
         for (Chan c : chans.values()) c.rebuild(false);
     }
 
@@ -425,6 +432,17 @@ final class DnsProxy {
         private final int dIp;
         private UdpTunnel tunnel;
         private boolean opening;
+        private int openNo;                      // the newest opening; an older one that still comes back is thrown away
+        private long openAt;
+
+        /** Caller holds the lock. */
+        private void startOpen() {
+            opening = true;
+            openAt = System.currentTimeMillis();
+            final int no = ++openNo;
+            st.execute(new Runnable() { public void run() { openAndRead(no); } });
+        }
+
         private long lastRx, lastTx;
         private int probeFails;
         private final ArrayList<byte[]> queued = new ArrayList<byte[]>();
@@ -437,9 +455,8 @@ final class DnsProxy {
         void warm() {
             synchronized (this) {
                 if (tunnel != null || opening) return;
-                opening = true;
+                startOpen();
             }
-            st.execute(new Runnable() { public void run() { openAndRead(); } });
         }
 
         void query(int cIp, int cPort, byte[] q, String qk) {
@@ -476,10 +493,7 @@ final class DnsProxy {
                 t = tunnel;
                 if (t == null) {
                     queued.add(p.q);
-                    if (!opening) {
-                        opening = true;
-                        st.execute(new Runnable() { public void run() { openAndRead(); } });
-                    }
+                    if (!opening) startOpen();
                     return;
                 }
                 lastTx = now;
@@ -507,11 +521,12 @@ final class DnsProxy {
             synchronized (this) {
                 prune(now);
                 if (tunnel == null) {
-                    if (!opening && !pending.isEmpty()) {            // opening failed earlier, queries still wanted
+                    // Opening failed earlier, or hangs (a server or network that swallows everything): lookups are still
+                    // wanted. One that hung blocked every lookup of the phone until it gave up, up to half a minute.
+                    if ((!opening || now - openAt > (slow ? 20000 : 6000)) && !pending.isEmpty()) {
                         queued.clear();
                         for (Pending p : pending.values()) { queued.add(p.q); p.sentAt = now; }
-                        opening = true;
-                        st.execute(new Runnable() { public void run() { openAndRead(); } });
+                        startOpen();
                     }
                     return;
                 }
@@ -563,7 +578,6 @@ final class DnsProxy {
         /** Throws the current tunnel away and opens a new one; queries that are still wanted are sent again on it. */
         void rebuild(boolean keepQueries) {
             UdpTunnel t;
-            boolean start = false;
             long now = System.currentTimeMillis();
             synchronized (this) {
                 t = tunnel;
@@ -577,10 +591,13 @@ final class DnsProxy {
                 }
                 lastRx = lastTx = now;
                 probeFails = 0;
-                if (!opening && (!queued.isEmpty() || !keepQueries)) { opening = true; start = true; }
+                // after a network change also when one is being opened: that one belongs to the old network
+                if (!stopped && (!keepQueries || !opening && !queued.isEmpty())) startOpen();
             }
-            if (t != null) t.close();
-            if (start && !stopped) st.execute(new Runnable() { public void run() { openAndRead(); } });
+            if (t != null) {
+                final UdpTunnel old = t;
+                st.execute(new Runnable() { public void run() { old.close(); } });      // can wait seconds on a dead path
+            }
         }
 
         /** Writing to / reading from the current tunnel failed. */
@@ -590,17 +607,22 @@ final class DnsProxy {
             if (cur) rebuild(true); else t.close();
         }
 
-        private void openAndRead() {
+        private void openAndRead(int no) {
             UdpTunnel t;
             try {
                 t = st.upstream().openUdp(Pkt.ip(dIp), 53);
             } catch (Throwable e) {
-                synchronized (this) { opening = false; queued.clear(); }
+                synchronized (this) { if (no == openNo) { opening = false; queued.clear(); } }
                 return;                                  // tick() tries again while queries are still wanted
             }
             ArrayList<byte[]> q;
             synchronized (this) {
-                if (stopped) { opening = false; t.close(); return; }
+                if (stopped || no != openNo) {
+                    if (no == openNo) opening = false;
+                    final UdpTunnel late = t;
+                    st.execute(new Runnable() { public void run() { late.close(); } });
+                    return;
+                }
                 tunnel = t;
                 opening = false;
                 lastRx = lastTx = System.currentTimeMillis();
@@ -625,6 +647,7 @@ final class DnsProxy {
             synchronized (this) {
                 lastRx = System.currentTimeMillis();
                 probeFails = 0;
+                failed.set(0);
                 p = pending.remove(keyOf(d));
             }
             if (p == null) return;

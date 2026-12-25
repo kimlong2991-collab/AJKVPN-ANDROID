@@ -113,7 +113,7 @@ SECRET and NAME are percent-encoded. Keys are case sensitive, unknown keys are i
 Every key is optional (defaults below). IPv6 address: ajk://SECRET@[2001:db8::1]:443?...
 
 key        values / meaning
-type       ws (default) | xhttp | grpc | httpupgrade | dns | dns2 | vdns | socks5 | v2ray | ez
+type       ws (default) | xhttp | grpc | httpupgrade | dns | dns2 | vdns | socks5 | v2ray
            ("vaydns" is the same as "vdns"; v2ray is made by the app from vless:// / vmess://, see V2RAY)
 security   none (default) | tls
 path       URL path, default /ajk (a leading / is added). grpc: the service name. Not used by dns, dns2, vdns, socks5.
@@ -133,10 +133,7 @@ dns_type   record type (aliases: dnsrecord, record, qtype). Default txt.
            vdns: txt | null | cname | ns | mx | srv | a | aaaa | caa
 pubkey     vdns only, REQUIRED: server Noise public key, 64 hex characters.
 proto      v2ray only: vless | vmess
-net        v2ray: tcp | ws | grpc | httpupgrade | xhttp (splithttp)
-           ez: tcp | ws | wss | http | https | xhttp | xhttps | grpc | http2 | reality | parallax | kcp | fec-udp | game | srtp | dtls | icmp
-key        ez only, REQUIRED: the inbound's tunnel key (xxxxx-xxxxx-xxxxx-xxxxx-xxxxx).
-site       ez with net=reality only, REQUIRED: the website set on the server.
+net        v2ray only: tcp | ws | grpc | httpupgrade | xhttp (splithttp)
 lock       1 = locked profile: host / secret / settings hidden, no edit / copy / share. (&lock=1)
 exp        unix seconds, the app refuses to connect after it. (&exp=)
 notice     1 = text-only entry, never connects (expired message). (&notice=1)
@@ -165,10 +162,6 @@ socks5        Plain SOCKS5 server. security MUST be none. ADDRESS:PORT = the pro
 v2ray         VLESS / VMESS. Do not write it by hand: put a normal vless:// or vmess:// link in the subscription (or import it);
               the app turns it into type=v2ray&proto=vless|vmess&net=tcp|ws|grpc|httpupgrade|xhttp. SECRET = user UUID.
               Supported: security none or tls; vless flow is ignored (plain VLESS); vmess alterId must be 0, no header obfuscation.
-ez            EZ Tunnel (rpanel 0.6.0+, app 1.5.0+, arm64 phones). SECRET = user UUID, net = transport, key = tunnel key. Copy the link from
-              the panel. security=none = certificate made from the key; tls = the server's own certificate (wss, https, xhttps, grpc,
-              http2; sni = its domain). path / host only for the HTTP transports; no path = a secret path made from the key.
-              icmp: PORT is only the inbound's number.
 
 PROXY AND PAYLOAD (HTTP-injector style)
 Only for type=ws (security=none or tls; with tls the payload goes inside TLS, a CONNECT payload goes before it). proxy=HOST:PORT is the HTTP proxy the app connects to; the payload is sent through it first.
@@ -196,7 +189,6 @@ dns          ajk://SECRET@8.8.8.8:53?type=dns&security=none&host=t.example.com&d
 dns2         ajk://SECRET@203.0.113.10:53?type=dns2&security=none&host=4pfmxecr&dns_type=txt#DNS2
 vdns         ajk://SECRET@203.0.113.10:53?type=vdns&security=none&host=t.example.com&pubkey=<64 hex>&resolver=tls%3A%2F%2F1.1.1.1%3A853#VDNS
 socks5       ajk://user%3Apassword@proxy.example.com:1080?type=socks5&security=none#SOCKS5
-ez           ajk://UUID@203.0.113.10:7000?type=ez&net=game&security=none&key=xxxxx-xxxxx-xxxxx-xxxxx-xxxxx#EZ%20GAME
 locked, one device, 30 days:  add  &lock=1&uuid=AJK-XXXX-XXXX-XXXX-XXXX&exp=<unix>  (or encrypt it, see ajk://L2.)
 
 PHP EXAMPLE (sub.php)

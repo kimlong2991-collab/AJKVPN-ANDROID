@@ -59,12 +59,6 @@ object SmartPick {
     /** The test of one server: milliseconds of an answer from the internet through it; throws when it does not work. */
     @Throws(IOException::class)
     fun measure(p: Profile): Long {
-        if (!p.isEz) return test(p)
-        EzTunnel.TESTS.acquireUninterruptibly()          // each needs a process: a few at a time
-        try { return test(p) } finally { EzTunnel.TESTS.release() }
-    }
-
-    private fun test(p: Profile): Long {
         val slow = isSlow(p)
         val c = AjkClient(p)
         return try {
@@ -74,23 +68,67 @@ object SmartPick {
         }
     }
 
+    /**
+     * Does [c] carry the internet right now? True as soon as one of three well-known places answers through it. The old check
+     * ("the server took the request") always passed on V2RAY servers, which accept it without a word also when the account has ended.
+     */
+    @JvmStatic
+    fun check(c: AjkClient): Boolean {
+        val slow = isSlow(c.profile())
+        val limit = if (slow) 12_000 else 6000
+        val got = LinkedBlockingQueue<Boolean>()
+        val asks = listOf<() -> Unit>(
+            { ask(c, "1.1.1.1", "/", limit) },
+            { ask(c, "www.google.com", "/generate_204", limit) },
+            { dnsAsk(c, limit) })
+        val end = System.nanoTime() + (limit + 500) * 1_000_000L
+        var failed = 0
+        for ((i, a) in asks.withIndex()) {
+            Thread({ got.add(try { a(); true } catch (e: Throwable) { false }) }, "ajk-check").apply { isDaemon = true }.start()
+            // the first one normally answers in one round trip; the others only start when it does not
+            val r = try { got.poll(if (i < 2) (if (slow) 3000L else 1200L) else limit.toLong(), TimeUnit.MILLISECONDS) } catch (e: InterruptedException) { return false }
+            if (r == true) return true
+            if (r == false) failed++
+        }
+        while (failed < asks.size) {
+            val left = (end - System.nanoTime()) / 1_000_000
+            if (left <= 0) return false
+            if (try { got.poll(left, TimeUnit.MILLISECONDS) } catch (e: InterruptedException) { return false } ?: return false) return true
+            failed++
+        }
+        return false
+    }
+
+    /** A lookup over TCP at 8.8.8.8: for servers that block web requests. */
+    private fun dnsAsk(c: AjkClient, timeoutMs: Int) {
+        val q = byteArrayOf(0, 17, 1, 2, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1)      // the root's name servers
+        timed(timeoutMs) { t ->
+            val tun = c.openTcp("8.8.8.8", 53)
+            if (t.set(tun)) {
+                tun.write(q, 0, q.size)
+                if ((tun.read() ?: throw IOException("closed")).isEmpty()) throw IOException("empty")
+            }
+            1L
+        }
+    }
+
     fun isSlow(p: Profile) = p.isDns || p.isDns2 || p.isVayDns
 
+    private fun ask(c: AjkClient, host: String, path: String, timeoutMs: Int): Long = timed(timeoutMs) { t ->
+        val tun = c.openTcp(host, 80)
+        if (!t.set(tun)) throw IOException("too late")
+        val req = "HEAD $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: Mozilla/5.0\r\nConnection: keep-alive\r\n\r\n".toByteArray()
+        val first = once(tun, req)                       // includes the server's own connect
+        val again = try { once(tun, req) } catch (e: IOException) { first }   // the clean round trip
+        minOf(first, again).coerceAtLeast(1)
+    }
+
     /** The time limit holds for all of it: a dead address alone can keep a connect waiting much longer. */
-    private fun ask(c: AjkClient, host: String, path: String, timeoutMs: Int): Long {
+    private fun timed(timeoutMs: Int, work: (Holder) -> Long): Long {
         val t = Holder()
         val res = LinkedBlockingQueue<Any>()
         Thread({
-            try {
-                val tun = c.openTcp(host, 80)
-                if (!t.set(tun)) return@Thread
-                val req = "HEAD $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: Mozilla/5.0\r\nConnection: keep-alive\r\n\r\n".toByteArray()
-                val first = once(tun, req)               // includes the server's own connect
-                val again = try { once(tun, req) } catch (e: IOException) { first }   // the clean round trip
-                res.add(minOf(first, again).coerceAtLeast(1))
-            } catch (e: Throwable) {
-                res.add(if (e is IOException) e else IOException(e.toString()))
-            }
+            res.add(try { work(t) } catch (e: Throwable) { if (e is IOException) e else IOException(e.toString()) })
         }, "ajk-smart-ask").apply { isDaemon = true }.start()
         try {
             val r = res.poll(timeoutMs.toLong(), TimeUnit.MILLISECONDS) ?: throw IOException("Server did not answer in time")

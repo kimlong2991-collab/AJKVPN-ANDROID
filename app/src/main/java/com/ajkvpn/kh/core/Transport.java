@@ -166,8 +166,12 @@ final class Transport {
             }
             return a.list;
         }
-        InetAddress[] r = resolve(host);
-        if (r.length > 0) ADDR_CACHE.put(key, new Addrs(r, now));
+        InetAddress[] r = resolveSoon(host, LAST.get(key));
+        if (r.length > 0) {
+            // old addresses are only a bridge: asked again soon
+            ADDR_CACHE.put(key, new Addrs(r, r == LAST.get(key) ? now - ADDR_TTL_MS + 5000 : now));
+            LAST.put(key, r);
+        }
         return r;
     }
 
@@ -175,6 +179,70 @@ final class Transport {
 
     /** The network changed: cached addresses and what worked on the old network mean nothing now. */
     static void forgetAll() { ADDR_CACHE.clear(); }
+
+    /** The last addresses that were ever found for a server: a new network whose DNS is not ready yet must not stop us. */
+    private static final ConcurrentHashMap<String, InetAddress[]> LAST = new ConcurrentHashMap<String, InetAddress[]>();
+
+    private static InetAddress[] resolveSoon(final String host, final InetAddress[] last) throws UnknownHostException {
+        if (last == null) return resolve(host);
+        java.util.concurrent.FutureTask<InetAddress[]> f = new java.util.concurrent.FutureTask<InetAddress[]>(
+                new java.util.concurrent.Callable<InetAddress[]>() {
+                    public InetAddress[] call() throws Exception { return resolve(host); }
+                });
+        Thread t = new Thread(f, "ajk-resolve");
+        t.setDaemon(true);
+        t.start();
+        try {
+            InetAddress[] r = f.get(2500, java.util.concurrent.TimeUnit.MILLISECONDS);
+            if (r.length > 0) return r;
+        } catch (InterruptedException e) {
+            throw new UnknownHostException("interrupted");
+        } catch (Exception ignored) { }
+        return last;
+    }
+
+    // ------------------------------------------------------------------ every open connection to a server
+    // Android ties a socket to the network it was opened on. After a change such a socket is dead but says so only after minutes,
+    // and so does a connect or a TLS handshake that was just running. They are all closed at once then, whoever waits on them.
+    private static final java.util.Set<Socket> OPEN =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Socket, Boolean>());
+    private static int epoch;
+
+    private static int track(Socket s) {
+        synchronized (OPEN) { OPEN.add(s); return epoch; }
+    }
+
+    static int openCount() {
+        int n = 0;
+        synchronized (OPEN) { for (Socket s : OPEN) if (!s.isClosed()) n++; }
+        return n;
+    }
+
+    static void dropAll() {
+        java.util.ArrayList<Socket> all;
+        synchronized (OPEN) { epoch++; all = new java.util.ArrayList<Socket>(OPEN); OPEN.clear(); }
+        for (Socket s : all) {
+            try { s.setSoLinger(true, 0); } catch (Exception ignored) { }        // nothing to flush into a dead network
+            try { s.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    /**
+     * A path that died without a word (mobile dead spot, NAT that forgot us): sent data without an answer ends the connection after
+     * 25 s instead of ~15 minutes, a quiet connection is asked once a minute whether it is still there (was: 2 hours).
+     */
+    private static void liveness(Socket s) {
+        try {
+            android.os.ParcelFileDescriptor d = android.os.ParcelFileDescriptor.fromSocket(s);
+            try {
+                java.io.FileDescriptor fd = d.getFileDescriptor();
+                int[][] o = {{4, 60}, {5, 10}, {6, 3}, {18, 25000}};     // TCP_KEEPIDLE, KEEPINTVL, KEEPCNT, USER_TIMEOUT
+                for (int[] x : o) android.system.Os.setsockoptInt(fd, 6, x[0], x[1]);
+            } finally {
+                d.close();
+            }
+        } catch (Throwable ignored) { }                                          // not on this phone: as before
+    }
 
     /** [ip] connected: try it first next time (a dead first address used to cost a 4 s timeout on every connection). */
     private static void markGood(String host, InetAddress ip) {
@@ -195,6 +263,7 @@ final class Transport {
     /** [net] != null: the socket is bound to that real network first (goes round another VPN that allows it). */
     private static Socket tcpTo(InetAddress ip, int port, int timeout, android.net.Network net) throws IOException {
         Socket raw = new Socket();
+        int e0 = track(raw);
         try {
             if (net != null && !RealNet.bind(net, raw)) throw new IOException("cannot bind to the real network");
             raw.setTcpNoDelay(true);
@@ -208,6 +277,8 @@ final class Transport {
             if (bigSnd) try { raw.setSendBufferSize(SOCK_BUF); } catch (Exception ignored) { }
             if (bigRcv) try { raw.setReceiveBufferSize(SOCK_BUF); } catch (Exception ignored) { }
             raw.connect(new InetSocketAddress(ip, port), timeout);
+            synchronized (OPEN) { if (epoch != e0) throw new IOException("the network changed"); }
+            liveness(raw);
             return raw;
         } catch (IOException e) {
             try { raw.close(); } catch (IOException ignored) { }

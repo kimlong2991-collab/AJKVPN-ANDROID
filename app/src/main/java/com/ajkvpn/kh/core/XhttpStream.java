@@ -98,6 +98,7 @@ final class XhttpStream implements Stream {
             String head = Transport.readHead(in);
             s.setSoTimeout(0);
             if (!Transport.statusIs(head, "200")) throw new IOException("xhttp downlink refused (check path/host)");
+            accepted = true;
             // A server that understands X-AJK-KA sends a keep-alive chunk at least every 15 s, so 45 s of silence
             // means the network is gone (before, a dead downlink hung until the OS gave up, minutes to hours later).
             // An older server never sends keep-alives, so the timeout stays off for it.
@@ -232,6 +233,19 @@ final class XhttpStream implements Stream {
         long end = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < end) {
             if (upUp && downUp) return isAlive();
+            if (!isAlive()) return false;
+            try { Thread.sleep(15); } catch (InterruptedException e) { return false; }
+        }
+        return false;
+    }
+
+    private volatile boolean accepted;
+
+    /** Waits until the server has answered the download request with 200: XHTTP really works on this path. */
+    boolean awaitAccepted(long timeoutMs) {
+        long end = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < end) {
+            if (accepted) return true;
             if (!isAlive()) return false;
             try { Thread.sleep(15); } catch (InterruptedException e) { return false; }
         }

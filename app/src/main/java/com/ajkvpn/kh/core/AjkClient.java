@@ -5,10 +5,11 @@ import java.io.IOException;
 /** Opens tunnels to a server described by a {@link Profile}. Thread-safe; holds no connection itself. */
 public final class AjkClient implements Upstream {
     private final Profile profile;
-    /** EZ Tunnel servers: the program that carries everything; null for all other types. */
-    private final EzTunnel ez;
-    private boolean ezHeld;
-    /** Set once a WebSocket upgrade was refused (CDN stripped it): every later connection uses XHTTP directly. */
+    /**
+     * WebSocket was refused (a CDN stripped it) AND the server answered XHTTP on the same path: later connections use XHTTP directly.
+     * Before, one refusal was enough. A CDN's short 502 or a restart of the server then sent every connection of the session to
+     * XHTTP, which a WebSocket inbound does not answer: "connected" without internet until the VPN was connected again.
+     */
     private volatile boolean wsRefused;
 
     /** Congestion control asked of the server for this client's connections: 0 = server default, 1 = BBR, 2 = CUBIC. */
@@ -46,6 +47,18 @@ public final class AjkClient implements Upstream {
 
     private final java.util.ArrayDeque<Warm> pool = new java.util.ArrayDeque<Warm>();
     private int filling;
+    /** Counts resets: a connection whose opening began before the last one belongs to the old network. */
+    private int gen;
+    private final java.util.concurrent.atomic.AtomicInteger fails = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** The last connections to the server all failed. */
+    public boolean failing() { return fails.get() >= 3; }
+
+    private static void closeSoon(final Stream s) {
+        try {
+            WARM.execute(new Runnable() { public void run() { s.close(); } });   // an XHTTP one flushes for up to 3 s
+        } catch (Throwable e) { /* no thread left */ }
+    }
     private long noFillUntil;
     private volatile boolean poolOn;
     private volatile long lastUse;
@@ -55,7 +68,6 @@ public final class AjkClient implements Upstream {
         Profile c = p.copy();
         c.validate();
         this.profile = c;
-        this.ez = c.isEz() ? EzTunnel.of(c) : null;
     }
 
     public Profile profile() { return profile; }
@@ -65,11 +77,6 @@ public final class AjkClient implements Upstream {
 
     /** Keep a couple of ready-to-use connections (WebSocket only). Call [shutdown] when done. */
     public void enablePool(boolean on) {
-        if (ez != null) {                              // one round trip per connection already: nothing to prepare but the tunnel
-            synchronized (ez) { if (ezHeld != on) { ezHeld = on; ez.hold(on); } }
-            if (on) WARM.execute(new Runnable() { public void run() { try { ez.client(); } catch (Exception ignored) { } } });
-            return;
-        }
         poolOn = on;
         Mux.Pool m = mux;
         if (on && m != null) m.warm();                 // first mux tunnel is ready before the first app connection
@@ -111,7 +118,7 @@ public final class AjkClient implements Upstream {
     }
 
     private boolean muxable() {
-        return !(ez != null || profile.isVayDns() || profile.isSocks5() || profile.isV2ray());
+        return !(profile.isVayDns() || profile.isSocks5() || profile.isV2ray());
     }
 
     private Mux.Session dialMux(boolean slow) throws IOException {
@@ -121,31 +128,32 @@ public final class AjkClient implements Upstream {
     }
 
     public void shutdown() {
-        if (ez != null) { enablePool(false); return; }
         poolOn = false;
         Mux.Pool m = mux;
         mux = null;
         if (m != null) m.close();
         stopKeeper();
         closePool();
-        if (profile.isVayDns()) VayDns.reset();
+        if (profile.isVayDns() && vayOwner == this) VayDns.reset();
     }
+
+    /** VDNS tunnels are shared by server: the clean-up of the last session must not close the one of the next. */
+    private static volatile AjkClient vayOwner;
 
     /**
      * Throws away every idle connection and the cached server addresses. Called when the phone changes network:
      * sockets of the old network are dead but would not fail for minutes.
      */
     public void resetConnections() {
+        Transport.dropAll();
+        synchronized (pool) { gen++; filling = 0; }
+        fails.set(0);
+        wsRefused = false;
         Mux.Pool m = mux;
         if (m != null) m.killAll("network changed");    // streams on it fail now: apps reconnect at once
         closePool();
-        if (ez != null) {
-            Transport.forgetAll();
-            ez.restart();
-            if (ezHeld) WARM.execute(new Runnable() { public void run() { try { ez.client(); } catch (Exception ignored) { } } });
-            return;
-        }
         if (profile.isVayDns()) VayDns.reset();         // the tunnel's UDP/TLS sockets belong to the old network
+        if (profile.isDnsLike()) DnsStream.resetPath();  // DNS / DNS2 share UDP sockets: also bound to the old network
         Transport.forgetAll();
         synchronized (pool) { noFillUntil = 0; }
         if (poolOn) { lastUse = System.currentTimeMillis(); refill(); }
@@ -188,7 +196,7 @@ public final class AjkClient implements Upstream {
                 if (now - w.at > ttl() || !alive(w.s)) { it.remove(); dead.add(w.s); }
             }
         }
-        for (Stream s : dead) s.close();
+        for (Stream s : dead) closeSoon(s);
     }
 
     private static boolean alive(Stream s) {
@@ -197,7 +205,7 @@ public final class AjkClient implements Upstream {
 
     private boolean poolable() {
         if (muxActive()) return false;                 // mux keeps its own warm tunnels
-        if (ez != null || profile.isDnsLike() || profile.isVayDns() || profile.isSocks5()) return false;
+        if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5()) return false;
         // V2Ray, gRPC and HTTPUpgrade too: without it every new connection (each picture, each game login) first paid
         // TCP + TLS + the transport's own handshake = 3-4 round trips.
         if (profile.isV2ray() || Profile.TYPE_GRPC.equals(profile.type) || Profile.TYPE_HTTPUPGRADE.equals(profile.type)) return true;
@@ -223,7 +231,7 @@ public final class AjkClient implements Upstream {
     private void closePool() {
         java.util.ArrayList<Warm> all;
         synchronized (pool) { all = new java.util.ArrayList<Warm>(pool); pool.clear(); }
-        for (Warm w : all) w.s.close();
+        for (Warm w : all) closeSoon(w.s);
     }
 
     private Stream takeWarm() {
@@ -234,7 +242,7 @@ public final class AjkClient implements Upstream {
             while (!pool.isEmpty()) {
                 Warm w = pool.pollFirst();
                 if (now - w.at <= ttl() && alive(w.s)) { got = w.s; break; }
-                w.s.close();
+                closeSoon(w.s);
             }
         }
         refill();
@@ -244,33 +252,34 @@ public final class AjkClient implements Upstream {
     private void refill() {
         if (!poolOn || !poolable()) return;
         int n;
+        final int g;
         synchronized (pool) {
+            g = gen;
             if (System.currentTimeMillis() < noFillUntil) return;
             n = POOL_TARGET - pool.size() - filling;
             if (n <= 0) return;
             filling += n;
         }
         for (int i = 0; i < n; i++) {
-            WARM.execute(new Runnable() {
+            try { WARM.execute(new Runnable() {
                 public void run() {
                     Stream s = null;
                     try {
                         s = openWarm();
-                    } catch (WsStream.UpgradeRefused e) {
-                        if (profile.hasProxy()) synchronized (pool) { noFillUntil = System.currentTimeMillis() + 5000; }
-                        else wsRefused = true;
-                    } catch (Throwable e) {
-                        synchronized (pool) { noFillUntil = System.currentTimeMillis() + 5000; }
+                    } catch (Throwable e) {                     // a refused upgrade too: openStream finds out what works
+                        synchronized (pool) { if (g == gen) noFillUntil = System.currentTimeMillis() + 3000; }
                     }
                     boolean keep;
                     synchronized (pool) {
-                        filling--;
-                        keep = s != null && poolOn;
+                        if (g == gen) filling--;
+                        keep = s != null && poolOn && g == gen;
                         if (keep) pool.addLast(new Warm(s, System.currentTimeMillis()));
                     }
                     if (s != null && !keep) s.close();
                 }
-            });
+            }); } catch (Throwable e) {                          // no thread left
+                synchronized (pool) { if (g == gen) filling--; }
+            }
         }
     }
 
@@ -279,7 +288,10 @@ public final class AjkClient implements Upstream {
     private volatile java.util.concurrent.Callable<java.util.List<java.net.InetAddress>> localDns;
 
     /** The phone network's own resolvers; used by V2RAY / SOCKS5 servers, which cannot answer [VDNS]. */
-    public void setLocalDns(java.util.concurrent.Callable<java.util.List<java.net.InetAddress>> c) { localDns = c; }
+    public void setLocalDns(java.util.concurrent.Callable<java.util.List<java.net.InetAddress>> c) {
+        localDns = c;
+        if (profile.isVayDns()) vayOwner = this;                 // the VPN's client, not one of a ping test
+    }
 
     private boolean isLocalDns(String host, int port) {
         return port == 53 && VDNS.equals(host) && (profile.isSocks5() || profile.isV2ray());
@@ -295,16 +307,22 @@ public final class AjkClient implements Upstream {
     }
 
     @Override public Tunnel openTcp(String host, int port) throws IOException {
+        try {
+            Tunnel t = openTcpNow(host, port);
+            fails.set(0);
+            return t;
+        } catch (IOException e) {
+            fails.incrementAndGet();
+            throw e;
+        }
+    }
+
+    private Tunnel openTcpNow(String host, int port) throws IOException {
         if (isLocalDns(host, port)) {                       // direct: the app itself is excluded from the VPN
             java.net.Socket s = new java.net.Socket();
             try { s.connect(new java.net.InetSocketAddress(resolvers().get(0), 53), 4000); }
             catch (IOException e) { s.close(); throw e; }
             return new Tunnel(s);
-        }
-        if (ez != null) {
-            if (port == 53 && VDNS.equals(host)) host = "1.1.1.1";      // the virtual DNS address: through the tunnel
-            try { return ez.client().openTcp(host, port); }
-            catch (java.net.ConnectException e) { return ez.client().openTcp(host, port); }     // the program ended in this moment
         }
         if (profile.isSocks5()) return Socks5.openTcp(profile, host, port);
         if (profile.isV2ray()) return Tunnel.v2(openV2(false, host, port));
@@ -319,11 +337,6 @@ public final class AjkClient implements Upstream {
 
     @Override public UdpTunnel openUdp(String host, int port) throws IOException {
         if (isLocalDns(host, port)) return new UdpTunnel(new java.net.DatagramSocket(), resolvers());
-        if (ez != null) {
-            if (port == 53 && VDNS.equals(host)) host = "1.1.1.1";
-            try { return ez.client().openUdp(host, port); }
-            catch (java.net.ConnectException e) { return ez.client().openUdp(host, port); }
-        }
         if (profile.isSocks5()) return Socks5.openUdp(profile, host, port);
         if (profile.isV2ray()) return UdpTunnel.v2(openV2(true, host, port));
         Mux.Pool m = mux;
@@ -377,13 +390,13 @@ public final class AjkClient implements Upstream {
 
     /** Actual transport name in use (may differ from profile type when WS fell back to XHTTP). */
     public String transportInUse() {
-        if (ez != null || profile.isDnsLike() || profile.isVayDns() || profile.isSocks5() || profile.isV2ray()) return profile.type;
+        if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5() || profile.isV2ray()) return profile.type;
         String t = Profile.TYPE_WS.equals(profile.type) && wsRefused ? Profile.TYPE_XHTTP : profile.type;
         return muxActive() ? t + "+mux" : t;
     }
 
     private Stream openStream(boolean udp) throws IOException {
-        if (ez != null || profile.isSocks5() || profile.isV2ray()) throw new IOException("This server type has no AJK stream");
+        if (profile.isSocks5() || profile.isV2ray()) throw new IOException("This server type has no AJK stream");
         if (profile.isVayDns()) return new VayStream(VayDns.open(profile));
         if (profile.isDnsLike()) return new DnsStream(profile, udp);
         if (Profile.TYPE_HTTPUPGRADE.equals(profile.type)) return HttpUpgradeStream.open(profile);
@@ -394,7 +407,10 @@ public final class AjkClient implements Upstream {
                 return WsStream.open(profile);
             } catch (WsStream.UpgradeRefused e) {
                 if (profile.hasProxy()) throw e;    // proxy mode is WS only: no XHTTP fallback
-                wsRefused = true;      // same server/path also speaks XHTTP
+                XhttpStream x = new XhttpStream(profile);
+                if (!x.awaitAccepted(6000)) { closeSoon(x); throw e; }
+                wsRefused = true;      // this server speaks XHTTP on the same path
+                return x;
             }
         }
         return new XhttpStream(profile);
@@ -405,16 +421,6 @@ public final class AjkClient implements Upstream {
      * Returns the elapsed milliseconds, throws IOException with a readable reason on failure.
      */
     public long probe(String host, int port, final int timeoutMs) throws IOException {
-        if (ez != null) {
-            // a real answer from the internet: the tunnel can stand while this user has expired, and "connected" would be a lie
-            ez.client();
-            try { return SmartPick.INSTANCE.measure(profile); }
-            catch (java.net.SocketTimeoutException e) { throw e; }
-            catch (IOException e) {
-                if (String.valueOf(e.getMessage()).startsWith("EZ Tunnel")) throw e;
-                throw new IOException("The server is there, but it gives no internet (user expired, limit reached or switched off?)");
-            }
-        }
         long t0 = System.nanoTime();
         final Tunnel t = openTcp(host, port);
         final boolean[] done = {false};
@@ -475,7 +481,6 @@ public final class AjkClient implements Upstream {
     }
 
     private long latencyNow(int timeoutMs, Mux.Session[] held) throws IOException {
-        if (ez != null) return SmartPick.INSTANCE.measure(profile);   // a real answer through the open tunnel; UDP types have no TCP port to time
         if (muxable()) {
             try {
                 Mux.Session s = dialMux(profile.isDnsLike());
@@ -513,7 +518,7 @@ public final class AjkClient implements Upstream {
      * this app's traffic and the full end-to-end probe does not get through it. UDP based types (DNS / DNS2 / VAYDNS) have no TCP port: they throw.
      */
     public long tcpPing() throws IOException {
-        if (profile.isDns() || profile.isDns2() || profile.isVayDns() || (ez != null && EzTunnel.isUdp(profile.net)))
+        if (profile.isDns() || profile.isDns2() || profile.isVayDns())
             throw new IOException("no TCP port to test");
         long t0 = System.nanoTime();
         java.net.Socket s = profile.isSocks5() ? Transport.tcpToHost(profile.proxyHost(), profile.proxyPort())

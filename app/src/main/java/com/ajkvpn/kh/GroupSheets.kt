@@ -283,13 +283,12 @@ class PickServersSheet(
                 Profile.TYPE_HTTPUPGRADE -> "httpupgrade"
                 Profile.TYPE_SOCKS5 -> "socks5"
                 Profile.TYPE_V2RAY -> "V2RAY"
-                Profile.TYPE_EZ -> "EZ " + com.ajkvpn.kh.core.EzTunnel.label(p.net)
                 Profile.TYPE_DNS -> if (Profile.DNS_TYPE_DNSKEY.equals(p.dnsType)) "dnskey" else "dns"
                 Profile.TYPE_DNS2 -> if (Profile.DNS_TYPE_DNSKEY.equals(p.dnsType)) "dns2key" else "dns2"
                 Profile.TYPE_VAYDNS -> "vdns"
                 else -> "ws"
             }
-            val kind = if (p.lock) L10n.t("Locked") else if (p.isEz) kindText else kindText + " · " + (if (p.isTls) "tls" else "none")
+            val kind = if (p.lock) L10n.t("Locked") else kindText + " · " + (if (p.isTls) "tls" else "none")
             val row = PickRow(ctx, if (p.lock) R.drawable.ic_lock else R.drawable.ic_bolt, p.name, "$kind · $where", true)
             row.setChecked(false, false)
             row.setOnClickListener {

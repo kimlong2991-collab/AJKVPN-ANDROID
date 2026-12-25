@@ -104,6 +104,12 @@ public final class LocalSocks implements DataPlane, DnsProxy.Host {
         dnsTimer();
     }
 
+    private final AtomicLong dnsUp = new AtomicLong(), dnsDown = new AtomicLong();
+
+    @Override public long flowUp() { return upBytes.get() - dnsUp.get(); }
+    @Override public long flowDown() { return downBytes.get() - dnsDown.get(); }
+    @Override public boolean trouble() { return dns.failedInARow() >= 2; }
+
     @Override public long bytesUp() { return upBytes.get(); }
     @Override public long bytesDown() { return downBytes.get(); }
 
@@ -142,10 +148,22 @@ public final class LocalSocks implements DataPlane, DnsProxy.Host {
     @Override public Upstream upstream() { return up; }
 
     @Override public void execute(Runnable task) {
-        try { pool.execute(task); } catch (RejectedExecutionException ignored) { }   // stopped
+        run(task);
     }
 
-    @Override public void addDown(long n) { downBytes.addAndGet(n); }
+    /** False = stopped, or the phone has no thread left. That was an Error which ended the accept loop: "connected", no internet. */
+    private boolean run(Runnable task) {
+        try {
+            pool.execute(() -> {
+                try { task.run(); } catch (Throwable ignored) { }                   // one connection must not end the app
+            });
+            return true;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    @Override public void addDown(long n) { dnsDown.addAndGet(n); downBytes.addAndGet(n); }
 
     /** The proxy knows its clients by (ip, port); here the "ip" is a number per lookup. */
     private static final class DnsAsk {
@@ -198,11 +216,12 @@ public final class LocalSocks implements DataPlane, DnsProxy.Host {
             final Socket c;
             try {
                 c = server.accept();
-            } catch (IOException e) {
-                if (!running) return;
+            } catch (Throwable e) {
+                if (!running || server.isClosed()) return;
+                try { Thread.sleep(50); } catch (InterruptedException x) { return; }      // out of files: a moment, not a spin
                 continue;
             }
-            execute(() -> serve(c));
+            if (!run(() -> serve(c))) closeQuietly(c);
         }
     }
 
@@ -238,7 +257,7 @@ public final class LocalSocks implements DataPlane, DnsProxy.Host {
             if (h[1] == 1) connect(c, in, out, host, port);
             else if (h[1] == 3) udpAssociate(c, in, out);
             else { reply(out, 7); c.close(); }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             closeQuietly(c);
         } finally {
             live.remove(c);
@@ -261,6 +280,7 @@ public final class LocalSocks implements DataPlane, DnsProxy.Host {
         try {
             reply(out, 0);
             c.setSoTimeout(0);
+            final long[] seen = {UdpFlow.now()};
             // app -> server
             Thread upT = new Thread(() -> {
                 byte[] b = new byte[16300];                      // + AEAD and WS overhead still fits one 16 KB TLS record
@@ -271,6 +291,7 @@ public final class LocalSocks implements DataPlane, DnsProxy.Host {
                         upBytes.addAndGet(n);
                     }
                     t.shutdownOutput();
+                    linger(t, c, seen);
                 } catch (IOException e) {
                     t.close();
                     closeQuietly(c);
@@ -283,6 +304,7 @@ public final class LocalSocks implements DataPlane, DnsProxy.Host {
             try {
                 byte[] d;
                 while ((d = t.read()) != null) {
+                    seen[0] = UdpFlow.now();
                     out.write(d);
                     downBytes.addAndGet(d.length);
                 }
@@ -297,6 +319,23 @@ public final class LocalSocks implements DataPlane, DnsProxy.Host {
             closeQuietly(c);
         }
     }
+
+    /**
+     * The app has hung up. V2RAY has no way to tell the server, and a dead path never answers: such a connection stayed with two
+     * threads and its sockets for good, hundreds after a day of use, until the phone had none left for new ones.
+     */
+    private void linger(Tunnel t, Socket c, long[] seen) {
+        try {
+            timer.schedule(() -> {
+                if (c.isClosed()) return;
+                if (UdpFlow.now() - seen[0] < LINGER_MS) { linger(t, c, seen); return; }
+                closeQuietly(c);
+                execute(t::close);
+            }, LINGER_MS / 3, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException ignored) { }
+    }
+
+    static final long LINGER_MS = 30000;
 
     // ------------------------------------------------------------------ UDP
 
@@ -382,6 +421,7 @@ public final class LocalSocks implements DataPlane, DnsProxy.Host {
                     do { id = askId.incrementAndGet(); } while (id == 0);
                     dnsAsked();
                     asks.put(id, new DnsAsk(this, java.util.Arrays.copyOfRange(buf, 0, hdr)));
+                    dnsUp.addAndGet(data.length);
                     upBytes.addAndGet(data.length);
                     dns.query(id, 1, Pkt.i32(buf, 4), data);
                     dnsTimer();

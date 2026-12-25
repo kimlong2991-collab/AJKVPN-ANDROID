@@ -113,5 +113,3 @@ rust/ajkcore/target/
 app/src/main/jniLibs/**/libajkcore.so
 # hev-socks5-tunnel: build output (CI and tools/build_hev_android.sh make the .so files)
 app/src/main/jniLibs/**/libhev-socks5-tunnel.so
-# EZ Tunnel: tools/get_eztunnel.sh gets it
-app/src/main/jniLibs/**/libeztunnel.so
