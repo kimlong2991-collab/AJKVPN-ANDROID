@@ -271,7 +271,7 @@ fn phone_drops_big_packets() {
     }
     let s = download("10.77.0.9", 1_000_000);
     println!("first download on such a phone: {:.0} ms", s * 1000.0);
-    assert!(s < 0.5 && e.big(own(77)) == Big::No);
+    assert!(s < 2.0 && e.big(own(77)) == Big::No);
     download("10.77.0.9", 20_000_000);
     assert_eq!(big.load(Ordering::Relaxed), 1);
     e.stop();

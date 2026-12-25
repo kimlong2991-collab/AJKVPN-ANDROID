@@ -18,6 +18,13 @@ extern "C" {
 
 /// Interface with 10.<net>.0.1/24 (all other addresses of it lead into the engine). None = not allowed here.
 pub fn tun(name: &str, net: u8, mtu: i32) -> Option<File> {
+    let t = open_tun(name, net, mtu);
+    // on GitHub: tests that quietly did nothing must not look like tests that passed
+    assert!(t.is_some() || std::env::var_os("AJK_NEED_TUN").is_none(), "no TUN interface");
+    t
+}
+
+fn open_tun(name: &str, net: u8, mtu: i32) -> Option<File> {
     let f = File::options().read(true).write(true).open("/dev/net/tun").ok()?;
     let mut r = [0u8; 40];
     r[..name.len()].copy_from_slice(name.as_bytes());

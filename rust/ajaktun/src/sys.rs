@@ -1,5 +1,6 @@
 //! The few system calls the engine needs (bionic / glibc), without the libc crate.
 
+use std::ffi::c_void;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 
@@ -24,8 +25,8 @@ struct IoVec {
 
 extern "C" {
     fn writev(fd: i32, v: *const IoVec, n: i32) -> isize;
-    fn read(fd: i32, buf: *mut u8, n: usize) -> isize;
-    fn write(fd: i32, buf: *const u8, n: usize) -> isize;
+    fn read(fd: i32, buf: *mut c_void, n: usize) -> isize;
+    fn write(fd: i32, buf: *const c_void, n: usize) -> isize;
     fn poll(fds: *mut PollFd, n: NFds, timeout: i32) -> i32;
     fn fcntl(fd: i32, cmd: i32, ...) -> i32;
     fn eventfd(init: u32, flags: i32) -> i32;
@@ -40,7 +41,7 @@ const O_NONBLOCK: i32 = 0o4000;
 const O_CLOEXEC: i32 = 0o2000000;
 
 pub fn read_fd(fd: RawFd, b: &mut [u8]) -> io::Result<usize> {
-    let n = unsafe { read(fd, b.as_mut_ptr(), b.len()) };
+    let n = unsafe { read(fd, b.as_mut_ptr().cast(), b.len()) };
     if n < 0 {
         Err(io::Error::last_os_error())
     } else {
@@ -49,7 +50,7 @@ pub fn read_fd(fd: RawFd, b: &mut [u8]) -> io::Result<usize> {
 }
 
 pub fn write_fd(fd: RawFd, b: &[u8]) -> io::Result<usize> {
-    let n = unsafe { write(fd, b.as_ptr(), b.len()) };
+    let n = unsafe { write(fd, b.as_ptr().cast(), b.len()) };
     if n < 0 {
         Err(io::Error::last_os_error())
     } else {
