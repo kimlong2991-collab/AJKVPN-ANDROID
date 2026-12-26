@@ -37,8 +37,8 @@ Open in Android Studio / AndroidIDE and run, or `./gradlew assembleDebug`.
 
 ## UI
 Matches the web prototype (`index.html`): header with animated hamburger, gradient server cards with a selected
-marker, footer power button with pulse, slide-in drawer with staggered items, bottom sheets, toast pill, and **17 themes**
-(4 holiday themes with a moving scene: Christmas, New Year, Chinese New Year, Khmer New Year; and Midnight, Ocean, Sunset, Forest, Rose, Aurora, Lavender, AMOLED, Slate, Light, Cloud, Peach, Mint) that fade live.
+marker, footer power button with pulse, slide-in drawer with staggered items, bottom sheets, toast pill, and **21 themes**
+(8 with a moving scene: Day, Night, AnajakVPN, Christmas, New Year, Chinese New Year, Khmer New Year, Water Festival; and Midnight, Ocean, Sunset, Forest, Rose, Aurora, Lavender, AMOLED, Slate, Light, Cloud, Peach, Mint) that fade live.
 Code: `ui/Theme.kt` (palettes), `ui/HolidayArt.kt` + `ui/HolidayView.kt` (holiday scenes), `ui/Ui.kt` (tag-based skinning), `ui/Views.kt` (custom views).
 
 ## Importing the same server again

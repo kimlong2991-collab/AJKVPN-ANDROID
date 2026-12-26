@@ -21,14 +21,15 @@ import kotlin.math.sin
 
 /**
  * The pictures of the holiday themes, drawn in code (no image files): sky, a scene standing on the ground line, a garland
- * along the top edge and moving things in between (snow / fireworks / sky lanterns / flowers).
+ * along the top edge and moving things in between (snow / fireworks / sky lanterns / flowers). DAY and MOON are the Day and
+ * Night themes of the website (index.php, "field" and "lake").
  *
  * All sizes are in dp: [u] is the screen density. The scene and the garland never change, so they are drawn once into two
  * bitmaps; a frame only draws those and the moving things. Every position is worked out from the time alone, so there is
  * no state to update and pausing costs nothing.
  */
 class HolidayArt(val kind: Kind, private val u: Float) {
-    enum class Kind { CHRISTMAS, NEW_YEAR, CHINESE, KHMER, WATER, NIGHT }
+    enum class Kind { CHRISTMAS, NEW_YEAR, CHINESE, KHMER, WATER, NIGHT, DAY, MOON }
 
     companion object {
         /** The scene that belongs to a theme id, or null for an ordinary colour theme. */
@@ -39,6 +40,8 @@ class HolidayArt(val kind: Kind, private val u: Float) {
             "khmer" -> Kind.KHMER
             "waterfest" -> Kind.WATER
             NightLook.ID -> Kind.NIGHT
+            "day" -> Kind.DAY
+            "night" -> Kind.MOON
             else -> null
         }
 
@@ -108,6 +111,8 @@ class HolidayArt(val kind: Kind, private val u: Float) {
         Kind.KHMER -> intArrayOf(c(0xFFFFF3D2), c(0xFFFFEBC2), c(0xFFFFD79A))
         Kind.WATER -> intArrayOf(c(0xFF04101F), c(0xFF08274A), c(0xFF1B5A86))
         Kind.NIGHT -> intArrayOf(c(0xFF050507), c(0xFF050507), c(0xFF050507))
+        Kind.DAY -> intArrayOf(c(0xFFA9DCFF), c(0xFFD6EFFF), c(0xFFFFF3D9))
+        Kind.MOON -> intArrayOf(c(0xFF0A0720), c(0xFF1B1448), c(0xFF46307C))
     }
 
     /**
@@ -128,7 +133,7 @@ class HolidayArt(val kind: Kind, private val u: Float) {
         cv.save()
         cv.scale(u, u)
         if (backdrop) {                                                         // ground behind the footer's round corners
-            f.color = when (kind) { Kind.CHRISTMAS -> c(0xFFE3F0F4); Kind.NEW_YEAR -> c(0xFF33265F); Kind.CHINESE -> c(0xFF8C1A1E); Kind.KHMER -> c(0xFF3F9FB0); else -> c(0xFF0A3558) }
+            f.color = when (kind) { Kind.CHRISTMAS -> c(0xFFE3F0F4); Kind.NEW_YEAR -> c(0xFF33265F); Kind.CHINESE -> c(0xFF8C1A1E); Kind.KHMER -> c(0xFF3F9FB0); Kind.DAY -> c(0xFF5FAE5C); Kind.MOON -> c(0xFF1A1444); else -> c(0xFF0A3558) }
             box(cv, 0f, groundPx / u - 1f, w, groundPx / u + 40f)
         }
         if (moving) when (kind) {
@@ -138,6 +143,8 @@ class HolidayArt(val kind: Kind, private val u: Float) {
             Kind.KHMER -> fall(cv, t, 22)
             Kind.WATER -> { fireworks(cv, t, groundPx / u - 40f, 2); if (backdrop) river(cv, t, groundPx / u - SCENE_H) }
             Kind.NIGHT -> {}
+            Kind.DAY -> { birds(cv, t); drift(cv, t); butterflies(cv, t, groundPx / u) }
+            Kind.MOON -> { shootingStar(cv, t); fireflies(cv, t, groundPx / u) }
         } else if (backdrop && kind == Kind.WATER) river(cv, 4f, groundPx / u - SCENE_H)
         cv.restore()
         top?.let { cv.drawBitmap(it, 0f, topPx - LIFT * u, img) }
@@ -208,6 +215,8 @@ class HolidayArt(val kind: Kind, private val u: Float) {
         Kind.CHINESE -> pagoda(cv)
         Kind.KHMER -> angkor(cv)
         Kind.WATER -> palace(cv)
+        Kind.DAY -> field(cv)
+        Kind.MOON -> lake(cv)
         Kind.NIGHT -> {}
     }
 
@@ -416,13 +425,13 @@ class HolidayArt(val kind: Kind, private val u: Float) {
         box(cv, 194f, 130f, 206f, 150f, 5f)
     }
 
-    private fun palm(cv: Canvas, x: Float, y: Float, ht: Float) {
-        stroke(cv, c(0xFF7A4A22), 3f) { moveTo(x, y); quadTo(x + 3f, y - ht * .5f, x, y - ht) }
+    private fun palm(cv: Canvas, x: Float, y: Float, ht: Float, trunk: Int = c(0xFF7A4A22), leaf1: Int = c(0xFF4C8B3F), leaf2: Int = c(0xFF3B7534)) {
+        stroke(cv, trunk, 3f) { moveTo(x, y); quadTo(x + 3f, y - ht * .5f, x, y - ht) }
         val leaf = ht * .3f
         for (i in 0 until 13) {
             val a = -PI.toFloat() * (1.17f - i / 12f * 1.34f)
             val ex = x + cos(a) * leaf; val ey = y - ht + sin(a) * leaf
-            shape(cv, if (i % 2 == 0) c(0xFF4C8B3F) else c(0xFF3B7534)) {
+            shape(cv, if (i % 2 == 0) leaf1 else leaf2) {
                 moveTo(x, y - ht)
                 lineTo(ex + sin(a) * 4.4f, ey - cos(a) * 4.4f); lineTo(ex + cos(a) * 4f, ey + sin(a) * 4f); lineTo(ex - sin(a) * 4.4f, ey + cos(a) * 4.4f)
             }
@@ -476,7 +485,7 @@ class HolidayArt(val kind: Kind, private val u: Float) {
 
     private fun drawTop(cv: Canvas) {
         val n = Math.round(w / seg)
-        val rope = when (kind) { Kind.CHRISTMAS -> c(0xFF3F7A66); Kind.NEW_YEAR -> c(0xFF6A5FA8); Kind.CHINESE -> c(0xFFD9A441); Kind.KHMER -> c(0xFFB9803A); else -> c(0xFF2F6E9C) }
+        val rope = when (kind) { Kind.CHRISTMAS -> c(0xFF3F7A66); Kind.NEW_YEAR -> c(0xFF6A5FA8); Kind.CHINESE -> c(0xFFD9A441); Kind.KHMER -> c(0xFFB9803A); Kind.DAY -> c(0xFF5F9F57); Kind.MOON -> c(0xFF6F5FAE); else -> c(0xFF2F6E9C) }
         stroke(cv, rope, 1.3f) { moveTo(0f, 3f); for (i in 0 until n) quadTo((i + .5f) * seg, 20f, (i + 1) * seg, 3f) }
         for (i in 0 until n * 3) {
             val q = (i % 3 + .5f) / 3f
@@ -487,6 +496,12 @@ class HolidayArt(val kind: Kind, private val u: Float) {
                 Kind.NEW_YEAR -> if (i % 3 == 1) star(cv, 0f, 7f, 6f, c(0xFFFFD36B)) else { f.color = c(0xFFFFE6A6); cv.drawCircle(0f, 4f, 2.6f, f) }
                 Kind.CHINESE -> if (i % 3 == 1) lantern(cv, 0f, 7f, .5f) else { f.color = c(0xFFF3BE55); cv.drawCircle(0f, 2.5f, 1.9f, f) }
                 Kind.KHMER -> shape(cv, FLAGS[i % 4]) { moveTo(-7f, -.6f); lineTo(7f, -.6f); lineTo(0f, 11f) }
+                Kind.DAY -> {                                                   // two leaves, a flower in every bow
+                    shape(cv, c(0xFF6DB463)) { moveTo(0f, 0f); quadTo(-9f, -3f, -12f, 5f); quadTo(-4f, 7f, 0f, 0f) }
+                    shape(cv, c(0xFF8CCB74)) { moveTo(0f, 0f); quadTo(9f, -3f, 12f, 5f); quadTo(4f, 7f, 0f, 0f) }
+                    if (i % 3 == 1) flower(cv, 0f, 7f, 5.6f, PETALS[i / 3 % 3], c(0xFFFFF6CF), 5, .52f)
+                }
+                Kind.MOON -> if (i % 3 == 1) crescent(cv, 2f, 6f, 5.6f, c(0xFFFFE3A3)) else star(cv, 0f, 5f, 4f, if (i % 2 == 0) c(0xFFFFF0C8) else c(0xFFCBB8FF))
                 else -> if (i % 3 == 1) { f.color = c(0xFFFFE6A6); cv.drawCircle(0f, 3f, 2.2f, f) } else paper(cv, PAPER[i % 4])
             }
             cv.restore()
@@ -533,6 +548,19 @@ class HolidayArt(val kind: Kind, private val u: Float) {
                 sprite { cv -> f.color = c(0xFFF07CA6); oval(cv, 0f, 0f, 3.8f, 6.5f) }
             }
             Kind.WATER -> { boats.add(boat(0f)); boats.add(boat(1f)) }
+            Kind.DAY -> {
+                sprite { cv -> f.color = c(0xFFFFB3C7); oval(cv, 0f, 0f, 3.6f, 6.2f) }
+                sprite { cv -> f.color = -1; oval(cv, 0f, 0f, 3f, 5.4f) }
+                cloud = cloud(-1, c(0xFFE6F4FF))
+                balloons.add(balloon(c(0xFFFF7D6B), c(0xFFFFD45E))); balloons.add(balloon(c(0xFF4D9BF0), -1))
+            }
+            Kind.MOON -> {
+                sprite { cv ->                                                  // firefly
+                    f.shader = RadialGradient(0f, 0f, 11f, intArrayOf(c(0xFFFFFBD0), c(0xFFFFE98A), c(0x66D9F07A), 0x00D9F07A), floatArrayOf(0f, .16f, .3f, 1f), Shader.TileMode.CLAMP)
+                    f.color = -1; cv.drawCircle(0f, 0f, 11f, f); f.shader = null
+                }
+                cloud = cloud(c(0xFF8A78D8), c(0xFF5A479C))
+            }
             Kind.NEW_YEAR, Kind.NIGHT -> {}
         }
     }
@@ -551,6 +579,8 @@ class HolidayArt(val kind: Kind, private val u: Float) {
     /** Stars / moon behind the scene. */
     private fun behind(cv: Canvas, ground: Float, t: Float) {
         if (kind == Kind.KHMER || kind == Kind.CHINESE) return
+        if (kind == Kind.DAY) { sun(cv, ground, t); clouds(cv, t, ground, .95f); air(cv, t, ground); return }
+        if (kind == Kind.MOON) { moonSky(cv, ground, t); clouds(cv, t, ground, .22f); return }
         for (i in 0 until 34) {
             f.color = fade(-1, .22f + .5f * abs(sin(t * (.4f + rnd(i, 3)) + i)))
             cv.drawCircle(rnd(i, 1) * w, rnd(i, 2) * max(80f, ground - 120f), .6f + rnd(i, 4) * .8f, f)
@@ -651,12 +681,12 @@ class HolidayArt(val kind: Kind, private val u: Float) {
 
     /** The bulbs of the garland glow one after the other. */
     private fun twinkle(cv: Canvas, t: Float) {
-        if (kind != Kind.CHRISTMAS && kind != Kind.NEW_YEAR && kind != Kind.WATER) return
+        if (kind != Kind.CHRISTMAS && kind != Kind.NEW_YEAR && kind != Kind.WATER && kind != Kind.MOON) return
         val n = Math.round(w / seg) * 3
         for (i in 0 until n) {
             val q = (i % 3 + .5f) / 3f
             val a = .5f + .5f * sin(t * 2f + i * 1.9f)
-            f.color = fade(when { kind == Kind.CHRISTMAS -> LIGHTS[i % 4]; kind == Kind.WATER && i % 3 != 1 -> PAPER[i % 4]; else -> c(0xFFFFD36B) }, .34f * a)
+            f.color = fade(when { kind == Kind.CHRISTMAS -> LIGHTS[i % 4]; kind == Kind.WATER && i % 3 != 1 -> PAPER[i % 4]; else -> c(0xFFFFD36B) }, (if (kind == Kind.MOON) .2f else .34f) * a)
             cv.drawCircle((i / 3 + q) * seg, ropeY(q) + 6f, 9f, f)
         }
     }
@@ -816,6 +846,240 @@ class HolidayArt(val kind: Kind, private val u: Float) {
         cv.restore()
     }
 
+    // ------------------------------------------------------------------ Day: hills, sugar palms and a house on stilts by a flower field
+    private var cloud: Bitmap? = null
+    private val balloons = ArrayList<Bitmap>()
+
+    private fun house(cv: Canvas, x: Float, y: Float, k: Float, wall: Int, top: Int, leg: Int, window: Int) {
+        cv.save(); cv.translate(x, y); cv.scale(k, k)
+        stroke(cv, leg, 2.4f) { for (q in LEGS) { moveTo(q, 0f); lineTo(q, -16f) } }
+        stroke(cv, leg, 1.8f) { moveTo(22f, 0f); lineTo(15f, -16f); moveTo(25f, -4f); lineTo(18f, -4f); moveTo(22.5f, -10f); lineTo(16.5f, -10f) }
+        f.color = wall; box(cv, -20f, -34f, 20f, -15f)
+        shape(cv, top) { moveTo(-27f, -32f); lineTo(-15f, -50f); lineTo(15f, -50f); lineTo(27f, -32f) }
+        f.color = window; box(cv, -13f, -30f, -5f, -22f, 1f); box(cv, 5f, -30f, 13f, -22f, 1f)
+        f.color = leg; box(cv, -21f, -16.5f, 21f, -14.5f)
+        cv.restore()
+    }
+
+    private fun field(cv: Canvas) {
+        land(cv, c(0xFFB9E0E4), 92f, 13f, 60f)
+        land(cv, c(0xFFA3D8BD), 112f, 11f, 240f)
+        land(cv, c(0xFF8CCD95), 132f, 8f, 20f)
+        tiles(cv) {
+            f.color = c(0xFF74BD7C)
+            for (i in 0 until 20) oval(cv, i * 21f + rnd(i, 1) * 8f, 137f + 4f * sin(i.toFloat()), 9f + rnd(i, 2) * 7f, 6f + rnd(i, 3) * 5f)
+            palm(cv, 40f, 150f, 74f); palm(cv, 64f, 152f, 54f); palm(cv, 318f, 150f, 66f); palm(cv, 362f, 152f, 88f); palm(cv, 384f, 152f, 60f)
+            house(cv, 118f, 154f, 1f, c(0xFFD79A5B), c(0xFFB4532F), c(0xFF7A4A22), c(0xFFFFF3CF))
+        }
+        f.shader = LinearGradient(0f, 150f, 0f, SCENE_H, c(0xFFA6D977), c(0xFF5FAE5C), Shader.TileMode.CLAMP)
+        f.color = -1; box(cv, 0f, 150f, w, SCENE_H); f.shader = null
+        for (row in 0..3) stroke(cv, c(0x667CC062), 1.4f + row * .5f) {
+            var x = 0f
+            while (x <= w + 16f) { val y = 158f + row * row * 3.4f + row * 6f + 1.6f * sin(x / 60f + row); if (x == 0f) moveTo(x, y) else lineTo(x, y); x += 16f }
+        }
+        for (i in 0 until (w / 11f).toInt() + 1) {
+            val x = i * 11f + rnd(i, 1) * 9f; val y = 186f + rnd(i, 2) * 20f; val ht = 6f + rnd(i, 3) * 6f
+            stroke(cv, c(0xFF4B9A4E), 1.5f) { moveTo(x, y); quadTo(x - 1f, y - ht * .6f, x - 3f, y - ht); moveTo(x, y); quadTo(x + 1f, y - ht * .6f, x + 3.5f, y - ht * .9f) }
+            if (i % 3 == 0) flower(cv, x, y - ht - 1f, 3.7f, BLOOMS[(rnd(i, 4) * 4).toInt()], c(0xFFF59A1B), 5, .49f)
+        }
+    }
+
+    private fun cloud(a: Int, b: Int): Bitmap = bitmap((150 * u).toInt(), 64f) { cv ->
+        f.shader = LinearGradient(0f, 6f, 0f, 58f, a, b, Shader.TileMode.CLAMP); f.color = -1
+        cv.drawCircle(38f, 40f, 18f, f); cv.drawCircle(62f, 27f, 22f, f); cv.drawCircle(92f, 30f, 20f, f); cv.drawCircle(114f, 42f, 15f, f)
+        box(cv, 26f, 38f, 124f, 58f, 10f); f.shader = null
+    }
+
+    private fun balloon(a: Int, b: Int): Bitmap = bitmap((60 * u).toInt(), 88f) { cv ->
+        stroke(cv, c(0xFF8A6A45), 1.2f) { moveTo(22f, 52f); lineTo(25f, 72f); moveTo(38f, 52f); lineTo(35f, 72f) }
+        f.color = c(0xFFA8713A); box(cv, 23f, 71f, 37f, 81f, 3f)
+        shape(cv, a) { moveTo(30f, 3f); cubicTo(52f, 3f, 57f, 24f, 50f, 38f); cubicTo(46f, 46f, 40f, 51f, 37f, 56f); lineTo(23f, 56f); cubicTo(20f, 51f, 14f, 46f, 10f, 38f); cubicTo(3f, 24f, 8f, 3f, 30f, 3f) }
+        shape(cv, b) { moveTo(30f, 3f); cubicTo(39f, 6f, 42f, 38f, 35f, 56f); lineTo(25f, 56f); cubicTo(18f, 38f, 21f, 6f, 30f, 3f) }
+        shape(cv, 0x55FFFFFF) { moveTo(13f, 14f); quadTo(9f, 24f, 14f, 34f); quadTo(12f, 22f, 17f, 12f) }
+    }
+
+    /** Where the sun and the moon stand. */
+    private fun lightY(ground: Float) = max(58f, ground - 268f)
+
+    private fun sun(cv: Canvas, ground: Float, t: Float) {
+        val x = w * .77f; val y = lightY(ground)
+        f.color = c(0x33FFD45E); cv.drawCircle(x, y, 56f + 2f * sin(t * 1.4f), f)
+        f.color = c(0x40FFD45E); cv.drawCircle(x, y, 45f, f)
+        s.color = c(0xFFFFB020); s.strokeWidth = 4f
+        for (i in 0 until 16) {
+            val a = i * TAU / 16 + t * .13f
+            val far = if (i % 2 == 0) 50f else 45f
+            cv.drawLine(x + cos(a) * 37f, y + sin(a) * 37f, x + cos(a) * far, y + sin(a) * far, s)
+        }
+        f.color = c(0xFFFFC233); cv.drawCircle(x, y, 30f, f)
+        f.color = c(0xFFFFD45E); cv.drawCircle(x, y, 24f, f)
+    }
+
+    private fun picture(cv: Canvas, b: Bitmap, x: Float, y: Float, bw: Float, bh: Float, alpha: Float) {
+        img.alpha = (alpha * 255).toInt()
+        r.set(x, y, x + bw, y + bh)
+        cv.drawBitmap(b, null, r, img)
+        img.alpha = 255
+    }
+
+    private fun clouds(cv: Canvas, t: Float, ground: Float, alpha: Float) {
+        val b = cloud ?: return
+        val n = if (w > 700f) 8 else 5
+        for (i in 0 until n) {
+            val z = .5f + rnd(i, 1) * .6f
+            val cw = 150f * z
+            val x = wrap((i + rnd(i, 2) * .5f) / n * (w + cw) + t * (4f + z * 7f), w + cw) - cw
+            picture(cv, b, x, ground * (.1f + .5f * wrap(i * .382f + .1f, 1f)), cw, 64f * z, alpha)
+        }
+    }
+
+    /** Hot-air balloons. */
+    private fun air(cv: Canvas, t: Float, ground: Float) {
+        for (i in 0..1) {
+            val z = .62f + .3f * rnd(i, 7)
+            val x = w * (if (i == 0) .3f else .56f) + sin(t * .13f + i * 2f) * w * .06f
+            val y = ground * (if (i == 0) .26f else .5f) + sin(t * .4f + i * 1.7f) * 12f
+            picture(cv, balloons[i], x - 30f * z, y, 60f * z, 88f * z, .96f)
+        }
+    }
+
+    private fun birds(cv: Canvas, t: Float) {
+        val x0 = wrap(t * 24f + 120f, w + 260f) - 80f
+        val y0 = h * .2f + sin(t * .5f) * 14f
+        stroke(cv, c(0xBF4A6D92), 1.7f) {
+            for (i in 0 until 5) {
+                val x = x0 - abs(i - 2) * 17f - if (i > 2) 6f else 0f
+                val y = y0 + (i - 2) * 13f
+                val q = sin(t * 7f + i * .9f) * 4f
+                moveTo(x - 7f, y - q); quadTo(x - 3f, y - 3f, x, y); quadTo(x + 3f, y - 3f, x + 7f, y - q)
+            }
+        }
+    }
+
+    /** Loose petals in the wind. */
+    private fun drift(cv: Canvas, t: Float) {
+        val n = min(18, Math.round(w / 42f))
+        for (i in 0 until n) {
+            val z = rnd(i, 1)
+            val y = wrap(rnd(i, 2) * (h + 40f) + t * (13f + z * 16f), h + 40f) - 20f
+            val x = wrap(rnd(i, 3) * w + t * 7f + sin(t * .6f + i * 2f) * 18f, w + 30f) - 15f
+            sprite(cv, petals[i % 2], x, y, 15f + z * 9f, sin(t * .8f + i) * 74f + i * 57f, .88f)
+        }
+    }
+
+    private fun butterflies(cv: Canvas, t: Float, ground: Float) {
+        for (i in 0 until 4) {
+            val x = wrap(rnd(i, 1) * w + t * (9f + i * 2f) + sin(t * .9f + i) * 26f, w + 30f) - 15f
+            val y = ground - 45f - 60f * rnd(i, 2) + sin(t * 1.3f + i * 2f) * 18f
+            val q = .25f + .75f * abs(sin(t * 8f + i))
+            cv.save(); cv.translate(x, y); cv.rotate(20f * sin(t + i))
+            f.color = WINGS[i]
+            for (d in -1..1 step 2) { oval(cv, d * 4.2f * q, -2.6f, 4.2f * q, 4f); oval(cv, d * 3f * q, 3f, 3f * q, 2.9f) }
+            f.color = c(0xFF43332A); box(cv, -.7f, -4f, .7f, 4f, .7f)
+            cv.restore()
+        }
+    }
+
+    // ------------------------------------------------------------------ Night: a lake between dark hills, houses with their lights on
+    /** Moon crescent, open to the upper right. */
+    private fun crescent(cv: Canvas, x: Float, y: Float, rad: Float, color: Int) {
+        cv.save(); cv.translate(x, y); cv.rotate(-28f); cv.scale(rad, rad)
+        // outer circle through the two horns, back along a smaller circle
+        path.reset()
+        r.set(-1f, -1f, 1f, 1f); path.arcTo(r, 50f, 260f, true)
+        r.set(-.1232f, -.766f, 1.4088f, .766f); path.arcTo(r, 270f, -180f)
+        path.close()
+        f.color = color; cv.drawPath(path, f)
+        cv.restore()
+    }
+
+    private fun lake(cv: Canvas) {
+        land(cv, c(0xFF3B2C78), 84f, 15f, 130f)
+        land(cv, c(0xFF2B2162), 108f, 12f, 300f)
+        land(cv, c(0xFF211A50), 130f, 8f, 40f)
+        f.shader = LinearGradient(0f, 146f, 0f, SCENE_H, c(0xFF4A3A90), c(0xFF1A1444), Shader.TileMode.CLAMP)
+        f.color = -1; box(cv, 0f, 146f, w, SCENE_H); f.shader = null
+        for (i in 0 until (w / 10f).toInt()) {
+            f.color = fade(if (i % 4 == 0) c(0xFFFFE3A3) else c(0xFFCBB8FF), .1f + rnd(i, 3) * .22f)
+            val x = rnd(i, 4) * w; val y = 151f + rnd(i, 5) * 54f
+            box(cv, x, y, x + 8f + rnd(i, 6) * 24f, y + 1.2f, .6f)
+        }
+        val dark = c(0xFF0F0A2B); val leaf = c(0xFF18123F); val leaf2 = c(0xFF130E36)
+        tiles(cv) {
+            f.color = c(0xFF150F3A); oval(cv, 70f, 150f, 120f, 9f); oval(cv, 372f, 150f, 86f, 8f)
+            palm(cv, 16f, 150f, 84f, dark, leaf, leaf2); palm(cv, 40f, 150f, 58f, dark, leaf, leaf2)
+            palm(cv, 352f, 150f, 70f, dark, leaf, leaf2); palm(cv, 388f, 150f, 96f, dark, leaf, leaf2)
+            for ((x, k) in listOf(92f to 1f, 146f to .78f, 318f to .8f)) {
+                light(cv, x, 150f - 26f * k, 36f * k, c(0x55FFCF70))
+                house(cv, x, 151f, k, c(0xFF1C1545), dark, dark, c(0xFFFFD36B))
+                f.color = c(0x52FFD36B)
+                for (q in -9..9 step 18) for (i in 0..3) box(cv, x + q * k - 4f + i * .6f, 157f + i * 6f, x + q * k + 4f - i * .6f, 158.6f + i * 6f, .8f)
+            }
+            shape(cv, dark) { moveTo(214f, 178f); quadTo(238f, 187f, 264f, 178f); quadTo(260f, 189f, 250f, 189f); lineTo(228f, 189f); quadTo(218f, 189f, 214f, 178f) }
+            stroke(cv, dark, 1.6f) { moveTo(240f, 180f); lineTo(240f, 164f) }
+            light(cv, 240f, 163f, 15f, c(0x88FFCF70))
+            f.color = c(0xFFFFE3A3); cv.drawCircle(240f, 163f, 2.6f, f)
+        }
+        for (i in 0 until (w / 7f).toInt() + 1) {                              // reeds
+            val x = i * 7f + rnd(i, 1) * 6f; val ht = 8f + rnd(i, 2) * 15f
+            stroke(cv, c(0xFF120D33), 1.7f) { moveTo(x, SCENE_H); quadTo(x, SCENE_H - ht * .6f, x + (rnd(i, 3) - .5f) * 8f, SCENE_H - ht) }
+        }
+    }
+
+    private fun light(cv: Canvas, x: Float, y: Float, rad: Float, color: Int) {
+        f.shader = RadialGradient(x, y, rad, color, color and 0xFFFFFF, Shader.TileMode.CLAMP)
+        f.color = -1; cv.drawCircle(x, y, rad, f); f.shader = null
+    }
+
+    private fun moonSky(cv: Canvas, ground: Float, t: Float) {
+        val n = min(90, (w * h / 4600f).toInt())
+        for (i in 0 until n) {
+            f.color = fade(-1, .25f + .6f * abs(sin(t * (.35f + rnd(i, 3) * .7f) + i)))
+            cv.drawCircle(rnd(i, 1) * w, rnd(i, 2) * max(80f, ground - 110f), .5f + rnd(i, 4).pow(3) * 1.5f, f)
+        }
+        val x = w * .77f; val y = lightY(ground)
+        glow?.let { sprite(cv, it, x, y, 190f + 8f * sin(t * 1.4f), 0f, .2f) }
+        crescent(cv, x, y, 32f, c(0xFFFFE3A3))
+        f.color = c(0x66D9A94F); cv.drawCircle(x - 18f, y - 2f, 4f, f); cv.drawCircle(x - 11f, y + 16f, 5f, f); cv.drawCircle(x - 21f, y + 10f, 2.4f, f)
+        for (i in 0..2) {                                                       // stars on strings, swinging
+            val sx = x + 4f + i * 11f; val len = STRINGS[i]
+            cv.save(); cv.translate(sx, y - 27f + i * 5f); cv.rotate(5f * sin(t * 1.5f + i * 1.3f))
+            s.color = c(0xAACBB8FF); s.strokeWidth = 1f; cv.drawLine(0f, 0f, 0f, len, s)
+            star(cv, 0f, len + 4f, 5.4f - i * .8f, if (i == 1) c(0xFFCBB8FF) else c(0xFFFFD36B))
+            cv.restore()
+        }
+    }
+
+    private fun shootingStar(cv: Canvas, t: Float) {
+        val q = t / 6.5f
+        val no = floor(q).toInt()
+        val k = (q - floor(q)) * 6.5f / 1.1f
+        if (k > 1f) return
+        val x = w * (.35f + .6f * rnd(no, 1)) - k * 230f
+        val y = h * (.1f + .25f * rnd(no, 2)) + k * 105f
+        s.strokeWidth = 2f
+        for (i in 0 until 8) {                                                  // the tail fades out in steps
+            s.color = fade(if (i < 2) -1 else c(0xFFCBB8FF), sin(k * PI.toFloat()) * (1f - i / 8f))
+            cv.drawLine(x + i * 11f, y - i * 5f, x + (i + 1) * 11f, y - (i + 1) * 5f, s)
+        }
+    }
+
+    private fun fireflies(cv: Canvas, t: Float, ground: Float) {
+        val n = min(26, Math.round(w / 24f))
+        for (i in 0 until n) {
+            val a = max(0f, sin(t * (.8f + rnd(i, 6)) + i * 1.9f))
+            if (a < .02f) continue
+            val x = rnd(i, 1) * w + sin(t * (.3f + rnd(i, 4) * .4f) + i * 2f) * 30f
+            val y = ground - 16f - rnd(i, 2) * 190f + sin(t * (.5f + rnd(i, 3) * .5f) + i) * 20f
+            sprite(cv, petals[0], x, y, 13f + rnd(i, 5) * 12f, 0f, a.pow(.7f))
+        }
+    }
+
+    private val LEGS = floatArrayOf(-17f, -6f, 6f, 17f)
+    private val STRINGS = floatArrayOf(19f, 25f, 12f)
+    private val PETALS = intArrayOf(c(0xFFFF8FB1), c(0xFFFFC93C), c(0xFF8FB8FF))
+    private val BLOOMS = intArrayOf(c(0xFFFF8FB1), c(0xFFFFD24A), -1, c(0xFFB79CFF))
+    private val WINGS = intArrayOf(c(0xFFFF9D42), c(0xFF5B8DF0), c(0xFFF277A6), c(0xFFFFCF3F))
     private val PAPER = intArrayOf(c(0xFFFF8A5C), c(0xFF4FD2E8), c(0xFFFFC857), c(0xFFF07CB0))
     private val LIGHTS = intArrayOf(c(0xFFFF5A6E), c(0xFFFFD36B), c(0xFF58C79A), c(0xFF7CC8F2))
     private val FLAGS = intArrayOf(c(0xFF1F4FA8), c(0xFFD8323C), c(0xFFF3A81C), c(0xFF2E9A6B))

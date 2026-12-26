@@ -796,6 +796,8 @@ object KhmerStrings {
     /** Theme picker names. */
     val themes: Map<String, String> = mapOf(
         "Smart" to "ឆ្លាតវៃ (តាមរូប)",
+        "Day" to "ថ្ងៃ",
+        "Night" to "យប់",
         "Christmas" to "បុណ្យណូអែល",
         "New Year" to "ឆ្នាំថ្មីសកល",
         "Chinese New Year" to "ចូលឆ្នាំចិន",

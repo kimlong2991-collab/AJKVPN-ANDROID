@@ -61,6 +61,9 @@ object Themes {
 
     /** Special and holiday themes: a colour theme plus a living scene behind the main screen ([HolidayArt], [HolidayView]). */
     val holidays: List<Palette> = listOf(
+        // the Day and Night themes of the website
+        p("day", "Day", "#d6efff", "#ffffff", "#e8f3fd", "#12294a", "#486482", "#1d5be0", "#1a8fe0", false),
+        p("night", "Night", "#0d0926", "#1e1746", "#2a2160", "#f5f1ff", "#b0a6d8", "#8a63ff", "#b45cf5", true),
         // the look of the AnajakVPN app: also glass cards, its power button and font (NightLook)
         p(NightLook.ID, "AnajakVPN", "#050507", "#14151b", "#1a202b", "#f2f5fa", "#8c95a8", "#f3b94d", "#ffd54a", true),
         p("christmas", "Christmas", "#0b1f2c", "#14323f", "#1c4353", "#f2f8fa", "#a3bec8", "#f0485d", "#f4694f", true),

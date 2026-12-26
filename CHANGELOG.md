@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.7 – Day and Night themes
+* versionCode 61, versionName 1.5.7.
+* Two new themes (Theme > Special themes), the same look as Day and Night on the website:
+  Day: sun, drifting clouds, hot-air balloons, birds, butterflies and petals over a flower field with sugar palms and a house on stilts.
+  Night: crescent moon, twinkling and shooting stars and fireflies over a lake with lit houses and a boat.
+* "Moving effects" turns their motion on and off, like the holiday themes. Only the look changed, nothing in the VPN.
+
 ## 1.5.6 – switching servers, and DNS / DNS2 / VDNS that stay fast
 * versionCode 60, versionName 1.5.6.
 * Switching servers: the old session ends completely before the new one starts, and the old VPN interface stays until the new one is up.
