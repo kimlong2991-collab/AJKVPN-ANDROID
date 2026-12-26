@@ -33,18 +33,18 @@ object KhmerStrings {
             "រកទំហំធំបំផុតដែលបណ្តាញទទួល",
         "Largest packet" to
             "Packet ធំបំផុត",
-        "RCount (receive)" to
-            "RCount (ទទួល)",
-        "Speed control decides: fastest" to
-            "ប្រព័ន្ធកំណត់ដោយខ្លួនឯង៖ លឿនបំផុត",
-        "Packets in a row from the server, then a short pause and the next path" to
-            "ចំនួន Packet ជាប់គ្នាពី Server រួចឈប់បន្តិច ហើយប្តូរផ្លូវ",
-        "TCount (transmit)" to
-            "TCount (បញ្ជូន)",
-        "One on every path" to
-            "មួយសម្រាប់រាល់ផ្លូវ",
-        "Packets that keep the mobile network's NAT open" to
-            "ចំនួន Packet ដើម្បីរក្សា NAT របស់បណ្តាញឱ្យនៅបើក",
+        "Max receive window" to
+            "Receive window ធំបំផុត",
+        "16 MB, enough for 5G" to
+            "16 MB គ្រប់គ្រាន់សម្រាប់ 5G",
+        "A fast download can grow up to this" to
+            "ការទាញយកលឿនអាចកើនដល់ទំហំនេះ",
+        "Low-end receive window" to
+            "Receive window ទាបបំផុត",
+        "4 MB, or 1 MB on phones with little memory" to
+            "4 MB ឬ 1 MB សម្រាប់ទូរស័ព្ទ Memory តិច",
+        "Every connection starts with this" to
+            "រាល់ការភ្ជាប់ចាប់ផ្តើមពីទំហំនេះ",
         "Without any answer the app connects again" to
             "បើគ្មានចម្លើយ App នឹងភ្ជាប់ម្តងទៀត",
         "Larger packets when the network takes them" to

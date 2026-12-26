@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.4 – UDP: max and low-end receive window
+* versionCode 66, versionName 1.6.4. Settings > UDP transport: RCount and TCount are replaced by two receive window settings.
+* Every connection starts with the low-end window and doubles it up to the max window while the speed needs it.
+  Automatic: 4 MB (1 MB on phones with little memory) up to 16 MB.
+* All paths are still kept open every 20 s without traffic, by themselves.
+
 ## 1.6.3 – UDP: RCount, TCount, ports 1-65535
 * versionCode 65, versionName 1.6.3. Needs rpanel 0.7.3 for RCount and for ranges of more than 2000 ports.
 * Settings > UDP transport: "Receive window" is replaced by RCount and TCount (the window is always 16 MB, less on phones with little memory).

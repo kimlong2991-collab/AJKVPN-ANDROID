@@ -33,7 +33,9 @@ final class UdpSession {
 
     static final class Cfg {
         int maxPayload = 1472;
-        long window = 8 << 20, peerWindow = 4 << 20, sessionCap = 32 << 20;
+        /** Receive window of a connection: what it starts with, and what it may grow to when the speed needs it. */
+        long window = 4 << 20, windowMax = 16 << 20;
+        long peerWindow = 4 << 20, sessionCap = 32 << 20;
         /** Bytes per second, 0 = only the automatic control. */
         long rate;
         long idleUs = 30_000_000;
@@ -76,6 +78,7 @@ final class UdpSession {
         private final TreeMap<Long, byte[]> seg = new TreeMap<Long, byte[]>();
         private final ArrayDeque<byte[]> ready = new ArrayDeque<byte[]>();
         private long inNext, read, given, end = -1;
+        private long win, grownAt = Long.MIN_VALUE / 2;
         private boolean eofRead, maxQueued, dead;
         /** Signalled when there is something to read, room to write, or the end. */
         java.util.concurrent.locks.Condition cond;
@@ -675,7 +678,7 @@ final class UdpSession {
     Stream openStream() {
         Stream s = new Stream(nextId++);
         s.peerMax = cfg.peerWindow;
-        s.given = cfg.window;
+        s.given = s.win = cfg.window;
         streams.put(s.id, s);
         return s;
     }
@@ -709,7 +712,7 @@ final class UdpSession {
             }
             s.read += v.length;
             held -= v.length;
-            if (s.end < 0 && !s.maxQueued && s.read + cfg.window >= s.given + cfg.window / 4) {
+            if (s.end < 0 && !s.maxQueued && s.read + s.win >= s.given + s.win / 4) {
                 s.maxQueued = true;
                 if (held > cfg.sessionCap) starved.add(s.id); else ctrl.addLast(new Item(I_MAX, s.id));
             }
@@ -888,7 +891,11 @@ final class UdpSession {
                 Stream s = streams.get(it.id);
                 if (s == null) continue;
                 s.maxQueued = false;
-                s.given = Math.max(s.given, s.read + cfg.window);
+                // a quarter of it used up in less than a round trip (or the first time): too small for this speed
+                if (s.win < cfg.windowMax && (s.grownAt < 0 || now - s.grownAt < srtt) && held <= cfg.sessionCap / 2)
+                    s.win = Math.min(cfg.windowMax, s.win * 2);
+                s.grownAt = now;
+                s.given = Math.max(s.given, s.read + s.win);
                 p8(F_MAX);
                 p32(it.id);
                 p64(s.given);

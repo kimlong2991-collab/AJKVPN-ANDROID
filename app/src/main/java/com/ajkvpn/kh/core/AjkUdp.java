@@ -30,12 +30,11 @@ public final class AjkUdp {
     public static volatile int mtu = 0;
     /** Port hopping: 0 = every packet, > 0 = every n seconds, -1 = off. */
     public static volatile int hop = 0;
-    /** RCount: packets the server sends in a row before a short pause and the next path, 0 = automatic (speed control alone decides). */
-    public static volatile int rcount = 0;
-    /** TCount: packets sent each time to keep the network's NAT open while nothing else goes, 0 = automatic (one on every path). */
-    public static volatile int tcount = 0;
-    /** Receive window of one connection in MB. */
-    private static final int WINDOW_MB = 16;
+    /**
+     * Receive window of one connection in MB, 0 = automatic. Every connection starts with the low one and grows up to the largest one
+     * while the speed needs it: little memory for many small connections, full speed for downloads.
+     */
+    public static volatile int windowMax = 0, windowLow = 0;
     /** Seconds without any answer after which the session is given up. */
     public static volatile int idleSec = 30;
     /** Path MTU discovery: larger packets when the network takes them. */
@@ -263,10 +262,14 @@ public final class AjkUdp {
         return b;
     }
 
-    private static long window() {
-        long heap = Runtime.getRuntime().maxMemory();
-        long w = WINDOW_MB * (1L << 20);
-        return Math.max(1L << 20, Math.min(w, heap / 4));
+    private static long largest() {
+        long w = (windowMax > 0 ? windowMax : 16) * (1L << 20);
+        return Math.max(1L << 20, Math.min(w, Runtime.getRuntime().maxMemory() / 4));
+    }
+
+    private static long lowest() {
+        // automatic: 1 MB on phones that give an app little memory
+        return (windowLow > 0 ? windowLow : Runtime.getRuntime().maxMemory() < 200L << 20 ? 1 : 4) * (1L << 20);
     }
 
     private static int maxPayload(InetAddress ip) {
@@ -326,12 +329,12 @@ public final class AjkUdp {
         byte[] body;
         InetAddress ip = ips[0];
         int pay = maxPayload(ip);
-        long win = window();
+        long most = largest(), win = Math.min(most, lowest());
         try {
             byte[] ts = be(System.currentTimeMillis() / 1000L, 8);
             byte[] tag = java.util.Arrays.copyOf(AjkChannel.hmac(secret, cat("AJK-auth".getBytes(UTF8), nonce, ts)), 16);
             byte[] cmd = AjkChannel.encodeCommand(AjkChannel.CMD_UDP, "0.0.0.0", 0, 0, AjkChannel.localIp());
-            byte[] par = cat(new byte[]{1}, be(win >> 10, 4), be(downMbps * 125L, 4), be(pay, 2), be(idleSec, 2), be(cmd.length, 2), cmd, be(rcount, 2));
+            byte[] par = cat(new byte[]{1}, be(win >> 10, 4), be(downMbps * 125L, 4), be(pay, 2), be(idleSec, 2), be(cmd.length, 2), cmd);
             par = java.util.Arrays.copyOf(par, Math.max(par.length, UdpSession.BASE - UdpSession.OVERHEAD - 40));
             body = cat(nonce, ts, tag, new ChaCha20Poly1305(AjkChannel.hkdf(secret, nonce, "AJK udp init")).seal(0, par, 0, par.length));
         } catch (java.security.GeneralSecurityException e) {
@@ -377,7 +380,8 @@ public final class AjkUdp {
         byte[] a = (byte[]) answer[0];
         UdpSession.Cfg c = new UdpSession.Cfg();
         c.window = win;
-        c.sessionCap = Math.max(win, Math.min(32L << 20, Runtime.getRuntime().maxMemory() / 4));
+        c.windowMax = most;
+        c.sessionCap = Math.max(most, Math.min(32L << 20, Runtime.getRuntime().maxMemory() / 4));
         c.peerWindow = UdpSession.u32(a, 17) << 10;
         long allowed = UdpSession.u32(a, 21) * 1000L, own = upMbps * 125_000L;
         c.rate = allowed == 0 ? own : own == 0 ? allowed : Math.min(own, allowed);
@@ -467,7 +471,7 @@ public final class AjkUdp {
         } catch (IOException ignored) { }
     }
 
-    private int renew, keepTurn;
+    private int renew;
 
     private void receive(DatagramSocket s) {
         byte[] b = new byte[2048];
@@ -554,8 +558,7 @@ public final class AjkUdp {
         int test;
         if (l.s.kept) {
             l.s.kept = false;
-            int k = ports.good.size(), more = tcount > 0 ? tcount - 1 : k;
-            for (int i = 0; i < more && k > 0 && l.s.dead < 0; i++) send(l, l.s.test(now), ports.good.get(keepTurn++ % k));
+            for (int w : ports.good) if (l.s.dead < 0) send(l, l.s.test(now), w);
         }
         if (busy && l.s.dead < 0 && (test = ports.test(now)) >= 0) send(l, l.s.test(now), test);
         if (l.s.nextTimeout(now) < armed) timer.signal();
