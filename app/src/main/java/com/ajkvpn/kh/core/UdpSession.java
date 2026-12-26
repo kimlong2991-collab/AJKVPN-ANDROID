@@ -170,6 +170,8 @@ final class UdpSession {
     private long inflight, largestAcked, lossAt = NEVER, lastEl, silentSince = NEVER;
     private int ptoCount, probes;
     private boolean ping;
+    /** A keep-alive is due: AjkUdp sends some on the other paths too, each is a NAT entry of its own. */
+    boolean kept;
     private final ArrayDeque<Item> ctrl = new ArrayDeque<Item>();
     private int closing = -1;
     /** The session is over: the reason byte, -1 = alive. */
@@ -1073,7 +1075,7 @@ final class UdpSession {
             if (inflight == 0) ping = true;
         }
         // the address translation of a mobile network forgets a silent UDP port after ~30 s
-        if (now > lastEl + 20_000_000) ping = true;
+        if (now > lastEl + 20_000_000) ping = kept = true;
     }
 
     long nextTimeout(long now) {

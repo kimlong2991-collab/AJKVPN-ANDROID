@@ -142,7 +142,9 @@ object Store {
     var udpUp: Int = 0
     var udpDown: Int = 0
     var udpMtu: Int = 0
-    var udpWindow: Int = 0
+    /** Packets in a row from the server / keep-alive packets for the NAT. */
+    var udpRcount: Int = 0
+    var udpTcount: Int = 0
     var udpIdle: Int = 30
     var udpPmtud: Boolean = true
 
@@ -151,7 +153,8 @@ object Store {
         udpUp = prefs.getInt("udp_up", 0).coerceIn(0, 10_000)
         udpDown = prefs.getInt("udp_down", 0).coerceIn(0, 10_000)
         udpMtu = prefs.getInt("udp_mtu", 0).let { if (it in 1280..1500) it else 0 }
-        udpWindow = prefs.getInt("udp_window", 0).coerceIn(0, 64)
+        udpRcount = prefs.getInt("udp_rcount", 0).coerceIn(0, 4096)
+        udpTcount = prefs.getInt("udp_tcount", 0).coerceIn(0, 32)
         udpIdle = prefs.getInt("udp_idle", 30).coerceIn(10, 300)
         udpPmtud = prefs.getBoolean("udp_pmtud", true)
         applyUdp()
@@ -162,19 +165,20 @@ object Store {
         com.ajkvpn.kh.core.AjkUdp.upMbps = udpUp
         com.ajkvpn.kh.core.AjkUdp.downMbps = udpDown
         com.ajkvpn.kh.core.AjkUdp.mtu = udpMtu
-        com.ajkvpn.kh.core.AjkUdp.windowMb = udpWindow
+        com.ajkvpn.kh.core.AjkUdp.rcount = udpRcount
+        com.ajkvpn.kh.core.AjkUdp.tcount = udpTcount
         com.ajkvpn.kh.core.AjkUdp.idleSec = udpIdle
         com.ajkvpn.kh.core.AjkUdp.pmtud = udpPmtud
     }
 
     fun saveUdp() {
         prefs.edit().putInt("udp_hop", udpHop).putInt("udp_up", udpUp).putInt("udp_down", udpDown).putInt("udp_mtu", udpMtu)
-            .putInt("udp_window", udpWindow).putInt("udp_idle", udpIdle).putBoolean("udp_pmtud", udpPmtud).apply()
+            .putInt("udp_rcount", udpRcount).putInt("udp_tcount", udpTcount).putInt("udp_idle", udpIdle).putBoolean("udp_pmtud", udpPmtud).apply()
         applyUdp()
     }
 
     fun resetUdp() {
-        udpHop = 0; udpUp = 0; udpDown = 0; udpMtu = 0; udpWindow = 0; udpIdle = 30; udpPmtud = true
+        udpHop = 0; udpUp = 0; udpDown = 0; udpMtu = 0; udpRcount = 0; udpTcount = 0; udpIdle = 30; udpPmtud = true
         saveUdp()
     }
 

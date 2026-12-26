@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.3 – UDP: RCount, TCount, ports 1-65535
+* versionCode 65, versionName 1.6.3. Needs rpanel 0.7.3 for RCount and for ranges of more than 2000 ports.
+* Settings > UDP transport: "Receive window" is replaced by RCount and TCount (the window is always 16 MB, less on phones with little memory).
+* RCount: packets the server sends in a row before a pause of about 1 ms and the next path. Automatic = the speed control alone decides.
+* TCount: packets sent each time (after 20 s without traffic) to keep the mobile network's NAT open. Automatic = one on every path; before,
+  only one path was kept open.
+* Port range up to 1-65535. In a large range usual ports (443, 20000, 4500 ...) are among the first tried.
+
 ## 1.6.2 – UDP: "fast for 1-2 seconds, then no internet"
 * versionCode 64, versionName 1.6.2. rpanel 0.7.2 is recommended; the main fix is in the app.
 * 1.6.1 used up to 64 paths (4 sockets x 16 server ports) and kept opening new ones. Networks that allow a phone only a few UDP

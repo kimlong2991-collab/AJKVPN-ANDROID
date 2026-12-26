@@ -131,7 +131,7 @@ resolver   dns: UDP resolver host:port (default = ADDRESS:PORT).
 dns_type   record type (aliases: dnsrecord, record, qtype). Default txt.
            dns / dns2: txt (text, 16) | dnskey (key, 48) | null (raw, 10)
            vdns: txt | null | cname | ns | mx | srv | a | aaaa | caa
-ports      udp only: the server's port range, e.g. 20000-20199 (missing = only PORT).
+ports      udp only: the server's port range, e.g. 20000-20199 or 1-65535 (missing = only PORT).
 obfs       udp only: obfuscation password of the inbound (from your panel).
 pubkey     vdns only, REQUIRED: server Noise public key, 64 hex characters.
 proto      v2ray only: vless | vmess

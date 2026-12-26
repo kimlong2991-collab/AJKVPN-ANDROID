@@ -32,9 +32,12 @@ class UdpSheet(private val activity: AppCompatActivity, private val onClosed: ()
         Row(R.drawable.ic_swap, "MTU", listOf(0, 1280, 1350, 1420, 1500), { Store.udpMtu }, { Store.udpMtu = it },
             { if (it == 0) L10n.t("Automatic") else it.toString() },
             { if (it == 0) "Finds the largest size the network takes" else "Largest packet" }),
-        Row(R.drawable.ic_swap, "Receive window", listOf(0, 2, 4, 16, 32, 64), { Store.udpWindow }, { Store.udpWindow = it },
-            { if (it == 0) L10n.t("Automatic") else "$it MB" },
-            { if (it == 0) "16 MB, enough for 5G" else "Larger uses more memory" }),
+        Row(R.drawable.ic_swap, "RCount (receive)", listOf(0, 16, 32, 64, 128, 256, 512), { Store.udpRcount }, { Store.udpRcount = it },
+            { if (it == 0) L10n.t("Automatic") else it.toString() },
+            { if (it == 0) "Speed control decides: fastest" else "Packets in a row from the server, then a short pause and the next path" }),
+        Row(R.drawable.ic_swap, "TCount (transmit)", listOf(0, 1, 2, 4, 8, 16), { Store.udpTcount }, { Store.udpTcount = it },
+            { if (it == 0) L10n.t("Automatic") else it.toString() },
+            { if (it == 0) "One on every path" else "Packets that keep the mobile network's NAT open" }),
         Row(R.drawable.ic_swap, "Idle timeout (s)", listOf(15, 30, 60, 120), { Store.udpIdle }, { Store.udpIdle = it },
             { it.toString() }, { "Without any answer the app connects again" }),
         Row(R.drawable.ic_swap, "Path MTU discovery", listOf(1, 0), { if (Store.udpPmtud) 1 else 0 }, { Store.udpPmtud = it == 1 },
@@ -126,7 +129,7 @@ class UdpSheet(private val activity: AppCompatActivity, private val onClosed: ()
     companion object {
         /** One line for the settings: what differs from the normal values. */
         fun summary(): String {
-            val changed = Store.udpHop != 0 || Store.udpUp != 0 || Store.udpDown != 0 || Store.udpMtu != 0 || Store.udpWindow != 0 ||
+            val changed = Store.udpHop != 0 || Store.udpUp != 0 || Store.udpDown != 0 || Store.udpMtu != 0 || Store.udpRcount != 0 || Store.udpTcount != 0 ||
                 Store.udpIdle != 30 || !Store.udpPmtud
             return if (changed) "Own values" else "Automatic · port hopping, speed, MTU"
         }

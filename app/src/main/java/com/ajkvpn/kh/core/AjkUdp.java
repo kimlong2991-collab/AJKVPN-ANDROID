@@ -30,8 +30,12 @@ public final class AjkUdp {
     public static volatile int mtu = 0;
     /** Port hopping: 0 = every packet, > 0 = every n seconds, -1 = off. */
     public static volatile int hop = 0;
-    /** Receive window of one connection in MB, 0 = automatic. */
-    public static volatile int windowMb = 0;
+    /** RCount: packets the server sends in a row before a short pause and the next path, 0 = automatic (speed control alone decides). */
+    public static volatile int rcount = 0;
+    /** TCount: packets sent each time to keep the network's NAT open while nothing else goes, 0 = automatic (one on every path). */
+    public static volatile int tcount = 0;
+    /** Receive window of one connection in MB. */
+    private static final int WINDOW_MB = 16;
     /** Seconds without any answer after which the session is given up. */
     public static volatile int idleSec = 30;
     /** Path MTU discovery: larger packets when the network takes them. */
@@ -108,6 +112,9 @@ public final class AjkUdp {
         /** What worked before the last {@link #forget}: tried again first. */
         private int[] before = new int[0];
         private final int[] cand;
+        /** Large range: ports that networks and servers most often leave open; one of them is always among the first tried. */
+        private static final int[] USUAL = {443, 20000, 4500, 3478, 8443, 500, 123};
+        private int usual;
         private long candAt;
         /** The one way being tested, or -1. */
         private int testing = -1;
@@ -169,6 +176,10 @@ public final class AjkUdp {
             }
             if (now > candAt) {
                 for (int i = 0; i < slots; i++) cand[i] = fresh(i, now);
+                if (n > 2000) {
+                    int u = USUAL[usual++ % USUAL.length];
+                    if (u >= lo && u < lo + n) cand[0] = u;
+                }
                 candAt = now + 1_000_000;
             }
             if (before.length > 0 && (turn & 1) == 0) return before[(turn >> 1) % before.length];
@@ -254,7 +265,7 @@ public final class AjkUdp {
 
     private static long window() {
         long heap = Runtime.getRuntime().maxMemory();
-        long w = (windowMb > 0 ? windowMb : 16) * (1L << 20);
+        long w = WINDOW_MB * (1L << 20);
         return Math.max(1L << 20, Math.min(w, heap / 4));
     }
 
@@ -320,7 +331,7 @@ public final class AjkUdp {
             byte[] ts = be(System.currentTimeMillis() / 1000L, 8);
             byte[] tag = java.util.Arrays.copyOf(AjkChannel.hmac(secret, cat("AJK-auth".getBytes(UTF8), nonce, ts)), 16);
             byte[] cmd = AjkChannel.encodeCommand(AjkChannel.CMD_UDP, "0.0.0.0", 0, 0, AjkChannel.localIp());
-            byte[] par = cat(new byte[]{1}, be(win >> 10, 4), be(downMbps * 125L, 4), be(pay, 2), be(idleSec, 2), be(cmd.length, 2), cmd);
+            byte[] par = cat(new byte[]{1}, be(win >> 10, 4), be(downMbps * 125L, 4), be(pay, 2), be(idleSec, 2), be(cmd.length, 2), cmd, be(rcount, 2));
             par = java.util.Arrays.copyOf(par, Math.max(par.length, UdpSession.BASE - UdpSession.OVERHEAD - 40));
             body = cat(nonce, ts, tag, new ChaCha20Poly1305(AjkChannel.hkdf(secret, nonce, "AJK udp init")).seal(0, par, 0, par.length));
         } catch (java.security.GeneralSecurityException e) {
@@ -456,7 +467,7 @@ public final class AjkUdp {
         } catch (IOException ignored) { }
     }
 
-    private int renew;
+    private int renew, keepTurn;
 
     private void receive(DatagramSocket s) {
         byte[] b = new byte[2048];
@@ -541,6 +552,11 @@ public final class AjkUdp {
             send(l, d, ports.next(now));
         }
         int test;
+        if (l.s.kept) {
+            l.s.kept = false;
+            int k = ports.good.size(), more = tcount > 0 ? tcount - 1 : k;
+            for (int i = 0; i < more && k > 0 && l.s.dead < 0; i++) send(l, l.s.test(now), ports.good.get(keepTurn++ % k));
+        }
         if (busy && l.s.dead < 0 && (test = ports.test(now)) >= 0) send(l, l.s.test(now), test);
         if (l.s.nextTimeout(now) < armed) timer.signal();
     }
