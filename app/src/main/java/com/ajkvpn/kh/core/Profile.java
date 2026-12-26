@@ -19,6 +19,8 @@ public final class Profile {
     public static final String TYPE_DNS = "dns";
     public static final String TYPE_DNS2 = "dns2";
     public static final String TYPE_VAYDNS = "vaydns";
+    /** Real UDP to a port range of the server (see AjkUdp): address = server, port = first port, ports = "first-last", obfs = its key. */
+    public static final String TYPE_UDP = "udp";
     /** SOCKS5 proxy server (own client, no library): address:port = the proxy, secret = "user:password" (empty = no login). */
     public static final String TYPE_SOCKS5 = "socks5";
     /** V2RAY: VLESS over TCP / TLS, secret = user UUID. */
@@ -54,6 +56,9 @@ public final class Profile {
     public String resolver = "";
     /** vaydns only: the server's Noise public key (64 hex characters). */
     public String pubkey = "";
+    /** udp only: the server's port range "20000-20199" (empty = only [port]), and the inbound's obfuscation password. */
+    public String ports = "";
+    public String obfs = "";
     /** AJKDNS answer record: txt (default) or dnskey (private algorithm 253). */
     public String dnsType = DNS_TYPE_TXT;
     public String name = "AJK";
@@ -71,7 +76,7 @@ public final class Profile {
     public Profile copy() {
         Profile p = new Profile();
         p.secret = secret; p.address = address; p.port = port; p.type = type; p.security = security;
-        p.path = path; p.host = host; p.sni = sni; p.insecure = insecure; p.name = name; p.hostcdn = hostcdn; p.proxy = proxy; p.payload = payload; p.dnsType = dnsType; p.resolver = resolver; p.pubkey = pubkey; p.lock = lock; p.exp = exp; p.notice = notice; p.bind = bind; p.proto = proto; p.net = net;
+        p.path = path; p.host = host; p.sni = sni; p.insecure = insecure; p.name = name; p.hostcdn = hostcdn; p.proxy = proxy; p.payload = payload; p.dnsType = dnsType; p.resolver = resolver; p.pubkey = pubkey; p.ports = ports; p.obfs = obfs; p.lock = lock; p.exp = exp; p.notice = notice; p.bind = bind; p.proto = proto; p.net = net;
         return p;
     }
 
@@ -114,6 +119,18 @@ public final class Profile {
     }
 
     public boolean isV2ray() { return TYPE_V2RAY.equals(type); }
+
+    public boolean isUdp() { return TYPE_UDP.equals(type); }
+
+    /** udp: {first, last} port of the server. */
+    public int[] portRange() {
+        String[] a = ports.trim().split("\\s*[-:]\\s*");
+        try {
+            int lo = Integer.parseInt(a[0]), hi = a.length > 1 ? Integer.parseInt(a[1]) : lo;
+            if (a.length <= 2 && lo >= 1 && hi >= lo && hi <= 65535) return new int[]{lo, hi};
+        } catch (NumberFormatException ignored) { }
+        return new int[]{port, port};
+    }
 
     public boolean isTls() { return SEC_TLS.equals(security); }
 
@@ -277,10 +294,26 @@ public final class Profile {
             resolver = "";
         }
         if (address.trim().isEmpty()) throw new IllegalArgumentException("Address is empty");
+        if (isUdp()) {
+            if (!SEC_NONE.equals(security)) throw new IllegalArgumentException("UDP transport requires security None (it is always encrypted)");
+            ports = ports == null ? "" : ports.trim();
+            obfs = obfs == null ? "" : obfs.trim();
+            if (!ports.isEmpty()) {
+                if (!ports.matches("\\d{1,5}(\\s*[-:]\\s*\\d{1,5})?")) throw new IllegalArgumentException("Ports must be a range like 20000-20199");
+                String[] a = ports.split("\\s*[-:]\\s*");
+                int lo = Integer.parseInt(a[0]), hi = a.length > 1 ? Integer.parseInt(a[1]) : lo;
+                if (lo < 1 || hi > 65535 || hi < lo) throw new IllegalArgumentException("Ports must be a range like 20000-20199");
+                ports = lo == hi ? String.valueOf(lo) : lo + "-" + hi;
+                port = lo;
+            }
+        } else {
+            ports = "";
+            obfs = "";
+        }
         if (port < 1 || port > 65535) throw new IllegalArgumentException("Port must be 1-65535");
         if (!TYPE_WS.equals(type) && !TYPE_XHTTP.equals(type) && !TYPE_GRPC.equals(type) && !TYPE_HTTPUPGRADE.equals(type)
-                && !TYPE_DNS.equals(type) && !TYPE_DNS2.equals(type) && !TYPE_VAYDNS.equals(type) && !TYPE_SOCKS5.equals(type) && !TYPE_V2RAY.equals(type))
-            throw new IllegalArgumentException("Type must be ws, xhttp, grpc, httpupgrade, dns, dns2, vdns or socks5");
+                && !TYPE_DNS.equals(type) && !TYPE_DNS2.equals(type) && !TYPE_VAYDNS.equals(type) && !TYPE_UDP.equals(type) && !TYPE_SOCKS5.equals(type) && !TYPE_V2RAY.equals(type))
+            throw new IllegalArgumentException("Type must be ws, xhttp, grpc, httpupgrade, udp, dns, dns2, vdns or socks5");
         if (isV2ray()) {
             V2Conn.uuid(secret);
             if (!"vless".equals(proto) && !"vmess".equals(proto)) throw new IllegalArgumentException("V2RAY protocol must be vless or vmess");
@@ -352,7 +385,10 @@ public final class Profile {
         sb.append(enc(secret, "", false)).append('@');
         if (address.indexOf(':') >= 0) sb.append('[').append(address).append(']'); else sb.append(address);
         sb.append(':').append(port).append("?type=").append(type).append("&security=").append(security);
-        if (!isSocks5()) sb.append("&path=").append(enc(path, "", true));
+        if (isUdp()) {
+            if (ports.length() > 0) sb.append("&ports=").append(ports);
+            if (obfs.length() > 0) sb.append("&obfs=").append(enc(obfs, "", true));
+        } else if (!isSocks5()) sb.append("&path=").append(enc(path, "", true));
         if (isDnsLike() || isVayDns()) sb.append("&dns_type=").append(enc(dnsType, "", true));
         if (isVayDns() && pubkey.length() > 0) sb.append("&pubkey=").append(enc(pubkey, "", true));
         if ((isDns() || isVayDns()) && resolver.length() > 0) sb.append("&resolver=").append(enc(resolver, "", true));
@@ -569,6 +605,8 @@ public final class Profile {
         p.sni = map.containsKey("sni") ? map.get("sni") : "";
         p.hostcdn = map.containsKey("hostcdn") ? map.get("hostcdn") : "";
         p.resolver = map.containsKey("resolver") ? map.get("resolver").trim() : "";
+        p.ports = map.containsKey("ports") ? map.get("ports").trim() : "";
+        p.obfs = map.containsKey("obfs") ? map.get("obfs").trim() : "";
         p.pubkey = map.containsKey("pubkey") ? map.get("pubkey").trim() : "";
         p.proxy = map.containsKey("proxy") ? map.get("proxy").trim() : "";
         p.payload = map.containsKey("payload") ? map.get("payload") : "";

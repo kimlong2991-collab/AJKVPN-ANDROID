@@ -63,14 +63,14 @@ public final class AjkChannel {
         }
     }
 
-    private static byte[] hmac(byte[] key, byte[] data) throws GeneralSecurityException {
+    static byte[] hmac(byte[] key, byte[] data) throws GeneralSecurityException {
         Mac m = Mac.getInstance("HmacSHA256");
         m.init(new SecretKeySpec(key.length == 0 ? new byte[1] : key, "HmacSHA256"));
         return m.doFinal(data);
     }
 
     /** HKDF-SHA256 (RFC 5869), single output block (32 bytes). */
-    private static byte[] hkdf(byte[] ikm, byte[] salt, String info) throws GeneralSecurityException {
+    static byte[] hkdf(byte[] ikm, byte[] salt, String info) throws GeneralSecurityException {
         byte[] prk = hmac(salt, ikm);
         byte[] inf = info.getBytes(UTF8);
         byte[] in = new byte[inf.length + 1];

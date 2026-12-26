@@ -282,6 +282,7 @@ class PickServersSheet(
                 Profile.TYPE_GRPC -> "grpc"
                 Profile.TYPE_HTTPUPGRADE -> "httpupgrade"
                 Profile.TYPE_SOCKS5 -> "socks5"
+                Profile.TYPE_UDP -> "udp"
                 Profile.TYPE_V2RAY -> "V2RAY"
                 Profile.TYPE_DNS -> if (Profile.DNS_TYPE_DNSKEY.equals(p.dnsType)) "dnskey" else "dns"
                 Profile.TYPE_DNS2 -> if (Profile.DNS_TYPE_DNSKEY.equals(p.dnsType)) "dns2key" else "dns2"

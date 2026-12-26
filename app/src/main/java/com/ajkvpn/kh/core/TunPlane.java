@@ -90,6 +90,7 @@ public final class TunPlane implements DataPlane, DnsProxy.Host {
     /** Network switched: every running flow rides on the old path - reset them, the apps connect again at once. */
     @Override public void networkChanged(boolean hard) {
         if (!running) return;
+        if (up.survivesNetworkChange()) return;                  // UDP servers: games, calls and downloads simply go on
         AjakTun.nativeResetAll(engine);
         closeAll();
         guard.reset();

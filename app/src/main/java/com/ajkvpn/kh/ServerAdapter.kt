@@ -125,6 +125,7 @@ class ServerAdapter(
                     Profile.TYPE_GRPC -> "grpc"
                     Profile.TYPE_HTTPUPGRADE -> "httpupgrade"
                     Profile.TYPE_SOCKS5 -> "socks5"
+                    Profile.TYPE_UDP -> "udp"
                     Profile.TYPE_V2RAY -> "V2RAY"
                     Profile.TYPE_DNS -> when {
                         Profile.DNS_TYPE_DNSKEY.equals(p.dnsType) -> "dnskey"

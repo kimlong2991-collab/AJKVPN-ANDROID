@@ -65,6 +65,8 @@ object SmartPick {
             ask(c, "1.1.1.1", "/", if (slow) 10_000 else 4500)
         } catch (e: IOException) {                       // some servers cannot reach 1.1.1.1
             ask(c, "www.google.com", "/generate_204", if (slow) 8000 else 3500)
+        } finally {
+            c.shutdown()                                 // UDP servers: the session of the test must not stay open
         }
     }
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.0 – new server type: UDP
+* versionCode 62, versionName 1.6.0. Needs rpanel 0.7.0 (inbound type UDP). Other server types are unchanged.
+* `core/UdpSession.java` (engine) and `core/AjkUdp.java` (sockets, ports, login): one encrypted UDP session for the whole phone. App
+  connections are streams in it; games and calls go as real UDP packets, never behind a download, and twice on lossy links.
+* Port hopping over the server's range with every packet; only ports that answered carry data, blocked ones are left out.
+* Speed control by measured delivery rate and round trip. While a game or call runs, hardly anything waits in the queue.
+* Wi-Fi <-> mobile data: the session and all connections in it go on. A restarted server is noticed at once.
+* Settings > UDP transport (`UdpSheet.kt`): port hopping, upload / download limit, MTU, receive window, idle timeout, path MTU discovery,
+  "Reset changes". Everything is automatic by default.
+* Links: `ajk://SECRET@IP:20000?type=udp&security=none&ports=20000-20199&obfs=PASSWORD#NAME`.
+* Measured on an emulated link (this app core on a computer JVM and the server's UDP code, no real phone or network), game ping alone -> during a full download:
+  4G 60/20 Mbit/s, 50 ms: 51 -> 60 ms, download 57 Mbit/s. The same with 3 % loss: 51 -> 52 ms, 55 Mbit/s. 9 of 10 ports blocked, 2 % loss:
+  51 -> 56 ms, 56 Mbit/s.
+
 ## 1.5.7 – Day and Night themes
 * versionCode 61, versionName 1.5.7.
 * Two new themes (Theme > Special themes), the same look as Day and Night on the website:

@@ -38,8 +38,13 @@ public class UdpTunnel {
     private Mux.MStream mux;
     static UdpTunnel mux(Mux.MStream m) { UdpTunnel t = new UdpTunnel((AjkChannel) null); t.mux = m; return t; }
 
+    /** A flow of a UDP server: its datagrams really travel as UDP. */
+    private AjkUdp.Dgrams ul;
+    static UdpTunnel udp(AjkUdp.Dgrams f) { UdpTunnel t = new UdpTunnel((AjkChannel) null); t.ul = f; return t; }
+
     public void send(byte[] d, int off, int len) throws IOException {
         if (len <= 0 || len > AjkChannel.MAX_PAYLOAD) return;
+        if (ul != null) { ul.send(d, off, len); return; }
         if (v2 != null) { v2.write(d, off, len); return; }
         if (mux != null) { mux.write(d, off, len); return; }
         if (direct != null) {
@@ -63,13 +68,15 @@ public class UdpTunnel {
 
     /** Several datagrams, in as few writes as the transport allows (each one at most MAX_PAYLOAD bytes). */
     public void sendMany(java.util.List<byte[]> l) throws IOException {
-        if (v2 != null) v2.writeMany(l);
+        if (ul != null) ul.sendMany(l);
+        else if (v2 != null) v2.writeMany(l);
         else if (chan != null) chan.sendMany(l);
         else for (byte[] d : l) send(d, 0, d.length);
     }
 
     /** Next datagram; null if the server closed the association. */
     public byte[] recv() throws IOException {
+        if (ul != null) return ul.recv();
         if (v2 != null) return v2.read();
         if (mux != null) return mux.read();
         if (direct != null) {
@@ -118,6 +125,7 @@ public class UdpTunnel {
     public void close() {
         if (closed) return;
         closed = true;
+        if (ul != null) { ul.close(); return; }
         if (v2 != null) { v2.close(); return; }
         if (mux != null) { mux.close(); return; }
         if (ds != null) {

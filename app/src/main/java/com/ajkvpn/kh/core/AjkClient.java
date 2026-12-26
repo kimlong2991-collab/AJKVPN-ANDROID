@@ -75,7 +75,13 @@ public final class AjkClient implements Upstream {
         Profile c = p.copy();
         c.validate();
         this.profile = c;
+        this.link = c.isUdp() ? new AjkUdp(c) : null;
     }
+
+    /** UDP server: the one session all connections share. */
+    private final AjkUdp link;
+
+    @Override public boolean survivesNetworkChange() { return link != null; }
 
     public Profile profile() { return profile; }
 
@@ -125,7 +131,7 @@ public final class AjkClient implements Upstream {
     }
 
     private boolean muxable() {
-        return !(profile.isVayDns() || profile.isSocks5() || profile.isV2ray());
+        return !(profile.isVayDns() || profile.isSocks5() || profile.isV2ray() || profile.isUdp());
     }
 
     private Mux.Session dialMux(boolean slow) throws IOException {
@@ -141,6 +147,7 @@ public final class AjkClient implements Upstream {
         if (m != null) m.close();
         stopKeeper();
         closePool();
+        if (link != null) link.close();
         if (profile.isVayDns() && vayOwner == this) VayDns.reset();
     }
 
@@ -162,6 +169,7 @@ public final class AjkClient implements Upstream {
         if (profile.isVayDns()) VayDns.reset();         // the tunnel's UDP/TLS sockets belong to the old network
         if (profile.isDnsLike()) DnsStream.resetPath();  // DNS / DNS2 share UDP sockets: also bound to the old network
         Transport.forgetAll();
+        if (link != null) link.moved();
         synchronized (pool) { noFillUntil = 0; }
         if (poolOn) { lastUse = System.currentTimeMillis(); refill(); }
         if (m != null && poolOn) m.warm();
@@ -215,7 +223,7 @@ public final class AjkClient implements Upstream {
 
     private boolean poolable() {
         if (muxActive()) return false;                 // mux keeps its own warm tunnels
-        if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5()) return false;
+        if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5() || link != null) return false;
         // V2Ray, gRPC and HTTPUpgrade too: without it every new connection (each picture, each game login) first paid
         // TCP + TLS + the transport's own handshake = 3-4 round trips.
         if (profile.isV2ray() || Profile.TYPE_GRPC.equals(profile.type) || Profile.TYPE_HTTPUPGRADE.equals(profile.type)) return true;
@@ -374,6 +382,7 @@ public final class AjkClient implements Upstream {
         }
         if (profile.isSocks5()) return Socks5.openTcp(profile, host, port);
         if (profile.isV2ray()) return Tunnel.v2(openV2(false, host, port));
+        if (link != null) return Tunnel.udp(link.openTcp(host, port));
         Mux.Pool m = mux;
         if (m != null && !m.unsupported) {
             try { return Tunnel.mux(m.open(false, host, port)); }
@@ -387,6 +396,7 @@ public final class AjkClient implements Upstream {
         if (isLocalDns(host, port)) return new UdpTunnel(new java.net.DatagramSocket(), resolvers());
         if (profile.isSocks5()) return Socks5.openUdp(profile, host, port);
         if (profile.isV2ray()) return UdpTunnel.v2(openV2(true, host, port));
+        if (link != null) return UdpTunnel.udp(link.openUdp(host, port));
         Mux.Pool m = mux;
         if (m != null && !m.unsupported) {
             try { return UdpTunnel.mux(m.open(true, host, port)); }
@@ -438,13 +448,13 @@ public final class AjkClient implements Upstream {
 
     /** Actual transport name in use (may differ from profile type when WS fell back to XHTTP). */
     public String transportInUse() {
-        if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5() || profile.isV2ray()) return profile.type;
+        if (profile.isDnsLike() || profile.isVayDns() || profile.isSocks5() || profile.isV2ray() || link != null) return profile.type;
         String t = Profile.TYPE_WS.equals(profile.type) && wsRefused ? Profile.TYPE_XHTTP : profile.type;
         return muxActive() ? t + "+mux" : t;
     }
 
     private Stream openStream(boolean udp) throws IOException {
-        if (profile.isSocks5() || profile.isV2ray()) throw new IOException("This server type has no AJK stream");
+        if (profile.isSocks5() || profile.isV2ray() || link != null) throw new IOException("This server type has no AJK stream");
         if (profile.isVayDns()) return new VayStream(VayDns.open(profile));
         if (profile.isDnsLike()) return new DnsStream(profile, udp);
         if (Profile.TYPE_HTTPUPGRADE.equals(profile.type)) return HttpUpgradeStream.open(profile);
@@ -547,6 +557,14 @@ public final class AjkClient implements Upstream {
                 // older server: measured the old way below
             }
         }
+        if (link != null) {
+            try {
+                long all = probe("1.1.1.1", 443, timeoutMs), rtt = link.rtt();
+                return Math.max(1L, rtt > 0 ? Math.min(rtt, all) : all);
+            } finally {
+                if (!poolOn) link.hangUp();                         // a ping test's own client: no session stays open
+            }
+        }
         long full = probe("1.1.1.1", 443, timeoutMs);
         if (!(profile.isDns() || profile.isDns2() || profile.isVayDns())) {
             try {
@@ -566,7 +584,7 @@ public final class AjkClient implements Upstream {
      * this app's traffic and the full end-to-end probe does not get through it. UDP based types (DNS / DNS2 / VAYDNS) have no TCP port: they throw.
      */
     public long tcpPing() throws IOException {
-        if (profile.isDns() || profile.isDns2() || profile.isVayDns())
+        if (profile.isDns() || profile.isDns2() || profile.isVayDns() || profile.isUdp())
             throw new IOException("no TCP port to test");
         long t0 = System.nanoTime();
         java.net.Socket s = profile.isSocks5() ? Transport.tcpToHost(profile.proxyHost(), profile.proxyPort())

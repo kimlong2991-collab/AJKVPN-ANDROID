@@ -91,6 +91,17 @@ final class FastChaPoly {
         return s;
     }
 
+    /** Prepared key for {@link #mask}. */
+    static int[] maskKey(byte[] key) { return state(key, new byte[12]); }
+
+    /** AJK-UDP: hides / shows the first 12 bytes of a packet with a pad that depends on its last 16 bytes. One thread at a time. */
+    static void mask(int[] s, byte[] p, int len) {
+        s[13] = le32(p, len - 12); s[14] = le32(p, len - 8); s[15] = le32(p, len - 4);
+        byte[] pad = new byte[64];
+        block(s, le32(p, len - 16), pad, 0);
+        for (int i = 0; i < 12; i++) p[i] ^= pad[i];
+    }
+
     /** XORs [len] bytes of in[inOff..] with the key stream starting at block 1. */
     private static void xor(int[] s, byte[] in, int inOff, byte[] out, int outOff, int len) {
         byte[] ks = new byte[64];

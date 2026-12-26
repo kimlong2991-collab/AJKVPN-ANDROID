@@ -26,7 +26,12 @@ public final class Tunnel {
     private Mux.MStream mux;
     static Tunnel mux(Mux.MStream m) { Tunnel t = new Tunnel((AjkChannel) null); t.mux = m; return t; }
 
+    /** A stream inside the session of a UDP server. */
+    private AjkUdp.Conn ul;
+    static Tunnel udp(AjkUdp.Conn c) { Tunnel t = new Tunnel((AjkChannel) null); t.ul = c; return t; }
+
     public void write(byte[] b, int off, int len) throws IOException {
+        if (ul != null) { ul.write(b, off, len); return; }
         if (v2 != null) { v2.write(b, off, len); return; }
         if (mux != null) { mux.write(b, off, len); return; }
         if (sock != null) { sock.getOutputStream().write(b, off, len); sock.getOutputStream().flush(); return; }
@@ -34,6 +39,7 @@ public final class Tunnel {
     }
 
     public void shutdownOutput() throws IOException {
+        if (ul != null) { ul.finish(); return; }
         if (v2 != null) { v2.finish(); return; }
         if (mux != null) { mux.finish(); return; }
         if (sock != null) { sock.shutdownOutput(); return; }
@@ -42,6 +48,7 @@ public final class Tunnel {
 
     /** Waits for (and validates) the server's connect status only. */
     public void awaitConnected() throws IOException {
+        if (ul != null) { ul.await(); return; }
         if (mux != null) { if (!statusChecked) { mux.awaitStatus(); statusChecked = true; } return; }
         if (!statusChecked && chan != null) {
             byte[] st = chan.recv();
@@ -53,6 +60,7 @@ public final class Tunnel {
     /** Next downlink chunk, or null at EOF. The first call also validates the server's connect status. */
     public byte[] read() throws IOException {
         awaitConnected();
+        if (ul != null) return ul.read();
         if (v2 != null) return v2.read();
         if (mux != null) return mux.read();
         if (sock != null) {
@@ -74,6 +82,7 @@ public final class Tunnel {
     public void close() {
         if (closed) return;
         closed = true;
+        if (ul != null) { ul.close(); return; }
         if (v2 != null) { v2.close(); return; }
         if (mux != null) { mux.close(); return; }
         if (sock != null) { try { sock.close(); } catch (IOException ignored) { } return; }

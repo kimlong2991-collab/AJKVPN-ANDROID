@@ -136,6 +136,48 @@ object Store {
     /** TCP congestion control requested from the server: 0 = server default, 1 = BBR, 2 = CUBIC, 3 = BBR v2, 4 = BBR v3. */
     var congestion: Int = CC_BBR3
     var dnsCache: Boolean = true
+    // ---- UDP transport (UdpSheet): 0 = automatic
+    /** Port hopping: 0 = every packet, > 0 = every n seconds, -1 = off. */
+    var udpHop: Int = 0
+    var udpUp: Int = 0
+    var udpDown: Int = 0
+    var udpMtu: Int = 0
+    var udpWindow: Int = 0
+    var udpIdle: Int = 30
+    var udpPmtud: Boolean = true
+
+    private fun loadUdp() {
+        udpHop = prefs.getInt("udp_hop", 0).coerceIn(-1, 300)
+        udpUp = prefs.getInt("udp_up", 0).coerceIn(0, 10_000)
+        udpDown = prefs.getInt("udp_down", 0).coerceIn(0, 10_000)
+        udpMtu = prefs.getInt("udp_mtu", 0).let { if (it in 1280..1500) it else 0 }
+        udpWindow = prefs.getInt("udp_window", 0).coerceIn(0, 64)
+        udpIdle = prefs.getInt("udp_idle", 30).coerceIn(10, 300)
+        udpPmtud = prefs.getBoolean("udp_pmtud", true)
+        applyUdp()
+    }
+
+    private fun applyUdp() {
+        com.ajkvpn.kh.core.AjkUdp.hop = udpHop
+        com.ajkvpn.kh.core.AjkUdp.upMbps = udpUp
+        com.ajkvpn.kh.core.AjkUdp.downMbps = udpDown
+        com.ajkvpn.kh.core.AjkUdp.mtu = udpMtu
+        com.ajkvpn.kh.core.AjkUdp.windowMb = udpWindow
+        com.ajkvpn.kh.core.AjkUdp.idleSec = udpIdle
+        com.ajkvpn.kh.core.AjkUdp.pmtud = udpPmtud
+    }
+
+    fun saveUdp() {
+        prefs.edit().putInt("udp_hop", udpHop).putInt("udp_up", udpUp).putInt("udp_down", udpDown).putInt("udp_mtu", udpMtu)
+            .putInt("udp_window", udpWindow).putInt("udp_idle", udpIdle).putBoolean("udp_pmtud", udpPmtud).apply()
+        applyUdp()
+    }
+
+    fun resetUdp() {
+        udpHop = 0; udpUp = 0; udpDown = 0; udpMtu = 0; udpWindow = 0; udpIdle = 30; udpPmtud = true
+        saveUdp()
+    }
+
     /** Smart connect: "Connect" tests the servers and takes the fastest one that works; a server that stops working is replaced. */
     var smartConnect: Boolean = false
     /** AJK-MUX (XTCP / XUDP): app connections share a few warm tunnels. Old servers are detected and get the old way. */
@@ -191,6 +233,7 @@ object Store {
         rootMode = prefs.getBoolean("root_mode", false)
         congestion = prefs.getInt(KEY_CC, CC_BBR3).let { if (it in 0..4) it else CC_BBR3 }
         dnsCache = prefs.getBoolean(KEY_DNSCACHE, true)
+        loadUdp()
         smartConnect = prefs.getBoolean(KEY_SMART, false)        // off until the user turns it on
         mux = prefs.getBoolean(KEY_MUX, true)
         muxSessions = prefs.getInt(KEY_MUXN, 4).let { if (it == 2 || it == 4 || it == 8) it else 4 }

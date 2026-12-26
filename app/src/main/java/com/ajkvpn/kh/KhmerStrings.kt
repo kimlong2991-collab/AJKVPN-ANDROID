@@ -7,6 +7,52 @@ package com.ajkvpn.kh
  */
 object KhmerStrings {
     val map: Map<String, String> = hashMapOf(
+        "UDP transport" to
+            "UDP",
+        "For servers of the type UDP. Used from the next connect." to
+            "សម្រាប់ Server ប្រភេទ UDP។ ប្រើពេលភ្ជាប់លើកក្រោយ។",
+        "Port hopping" to
+            "ប្តូរ Port",
+        "Every packet" to
+            "រាល់ Packet",
+        "Every %d s" to
+            "រាល់ %d វិនាទី",
+        "Best on most networks" to
+            "ល្អបំផុតសម្រាប់បណ្តាញភាគច្រើន",
+        "One port, changed only when it stops working" to
+            "Port តែមួយ ប្តូរតែពេលវាឈប់ដំណើរការ",
+        "One port at a time" to
+            "ម្តងមួយ Port",
+        "Automatic" to
+            "ស្វ័យប្រវត្តិ",
+        "Measures the link by itself: fast and low ping" to
+            "វាស់បណ្តាញដោយខ្លួនឯង៖ លឿន និង Ping ទាប",
+        "Never faster than this" to
+            "មិនលឿនជាងនេះទេ",
+        "Finds the largest size the network takes" to
+            "រកទំហំធំបំផុតដែលបណ្តាញទទួល",
+        "Largest packet" to
+            "Packet ធំបំផុត",
+        "8 MB, enough for 5G" to
+            "8 MB គ្រប់គ្រាន់សម្រាប់ 5G",
+        "Larger uses more memory" to
+            "ធំជាង ប្រើ Memory ច្រើនជាង",
+        "Without any answer the app connects again" to
+            "បើគ្មានចម្លើយ App នឹងភ្ជាប់ម្តងទៀត",
+        "Larger packets when the network takes them" to
+            "Packet ធំជាង ពេលបណ្តាញទទួល",
+        "Small packets only (1228)" to
+            "តែ Packet តូច (1228)",
+        "Reset changes" to
+            "កំណត់ឡើងវិញ",
+        "Own values" to
+            "តម្លៃកំណត់ដោយខ្លួនឯង",
+        "Automatic · port hopping, speed, MTU" to
+            "ស្វ័យប្រវត្តិ · ប្តូរ Port ល្បឿន MTU",
+        "Obfuscation password" to
+            "លេខសម្ងាត់ Obfuscation",
+        "from your server" to
+            "ពី Server របស់អ្នក",
         "Special themes" to
             "រូបរាងពិសេស",
         "Colours" to
