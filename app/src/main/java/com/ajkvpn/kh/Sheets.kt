@@ -323,6 +323,7 @@ class EditServerSheet(
             b.sgDnsType.selected = if (p.isVayDns) 0 else dnsTypeIndex(p.dnsType)
             b.sgVayType.selected = if (p.isVayDns) vayTypeIndex(p.dnsType) else 0
             b.etPubkey.setText(p.pubkey)
+            b.etUdpSni.setText(if (p.isUdp) p.sni else "")
             b.etPorts.setText(if (p.isUdp) p.ports.ifEmpty { p.port.toString() } else "")
             b.etObfs.setText(p.obfs)
             b.etResolver.setText(p.resolver)
@@ -366,7 +367,7 @@ class EditServerSheet(
             p.resolver = if (customDns) b.etResolver.text.toString().trim() else ""
             if (customDns && p.resolver.isEmpty())
                 throw IllegalArgumentException(L10n.t("Custom DNS is on: enter host:port, e.g. 8.8.8.8:53 (VDNS also takes tls://host:853 or https://host/dns-query)"))
-            p.sni = if (tls) b.etSni.text.toString().trim() else ""
+            p.sni = if (isUdpUi()) b.etUdpSni.text.toString().trim() else if (tls) b.etSni.text.toString().trim() else ""
             p.insecure = tls && b.swInsecure.checked
             // proxy: AJK WS + None only, and only while the switch is on
             val proxyOn = p.type == Profile.TYPE_WS && !tls && b.swProxy.checked

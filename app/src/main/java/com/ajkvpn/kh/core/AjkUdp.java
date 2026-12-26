@@ -30,11 +30,13 @@ public final class AjkUdp {
     public static volatile int mtu = 0;
     /** Port hopping: 0 = every packet, > 0 = every n seconds, -1 = off. */
     public static volatile int hop = 0;
-    /**
-     * Receive window of one connection in MB, 0 = automatic. Every connection starts with the low one and grows up to the largest one
-     * while the speed needs it: little memory for many small connections, full speed for downloads.
-     */
-    public static volatile int windowMax = 0, windowLow = 0;
+    /** Receive window of one connection in MB, 0 = automatic. */
+    public static volatile int windowMb = 0;
+    /** SNI for every UDP server, "" = what the server's link says. */
+    public static volatile String sni = "";
+
+    /** Empty, or a host name like www.example.com. */
+    public static boolean sniOk(String s) { return s.isEmpty() || QuicHello.valid(s); }
     /** Seconds without any answer after which the session is given up. */
     public static volatile int idleSec = 30;
     /** Path MTU discovery: larger packets when the network takes them. */
@@ -49,6 +51,8 @@ public final class AjkUdp {
     private final class Live {
         UdpSession s;
         byte[] cid, rxKey;
+        /** The SNI its packets go under, null = none. */
+        String quic;
         InetAddress ip;
     }
 
@@ -73,6 +77,9 @@ public final class AjkUdp {
     private long movedAt = Long.MIN_VALUE / 2, nudgeAt;
     /** The handshake that is waiting for its answer. */
     private byte[] waitCid, waitNonce;
+    private boolean waitQuic;
+    /** Ways that have begun with a QUIC first packet. */
+    private final java.util.HashSet<Integer> greeted = new java.util.HashSet<Integer>();
     private Object[] answer;
     private final Ports ports;
     /**
@@ -262,14 +269,9 @@ public final class AjkUdp {
         return b;
     }
 
-    private static long largest() {
-        long w = (windowMax > 0 ? windowMax : 16) * (1L << 20);
+    private static long window() {
+        long w = (windowMb > 0 ? windowMb : 16) * (1L << 20);
         return Math.max(1L << 20, Math.min(w, Runtime.getRuntime().maxMemory() / 4));
-    }
-
-    private static long lowest() {
-        // automatic: 1 MB on phones that give an app little memory
-        return (windowLow > 0 ? windowLow : Runtime.getRuntime().maxMemory() < 200L << 20 ? 1 : 4) * (1L << 20);
     }
 
     private static int maxPayload(InetAddress ip) {
@@ -326,10 +328,12 @@ public final class AjkUdp {
         byte[] secret = p.secret.getBytes(UTF8), nonce = new byte[16], cid = new byte[8];
         RND.nextBytes(nonce);
         RND.nextBytes(cid);
+        String name = sni.isEmpty() ? p.sni : sni, quic = QuicHello.valid(name) ? name : null;
+        if (quic != null) cid[0] &= 0x3f;
         byte[] body;
         InetAddress ip = ips[0];
         int pay = maxPayload(ip);
-        long most = largest(), win = Math.min(most, lowest());
+        long win = window();
         try {
             byte[] ts = be(System.currentTimeMillis() / 1000L, 8);
             byte[] tag = java.util.Arrays.copyOf(AjkChannel.hmac(secret, cat("AJK-auth".getBytes(UTF8), nonce, ts)), 16);
@@ -340,7 +344,9 @@ public final class AjkUdp {
         } catch (java.security.GeneralSecurityException e) {
             throw new IOException("crypto init failed: " + e);
         }
-        byte[] init = UdpSession.pack(cid, UdpSession.PN_INIT, body, obfsPad);
+        byte[] init = UdpSession.pack(cid, quic != null ? UdpSession.PN_INIT_QUIC : UdpSession.PN_INIT, body, obfsPad);
+        if (quic != null) UdpSession.dress(init);
+        waitQuic = quic != null;
         waitCid = cid;
         waitNonce = nonce;
         answer = null;
@@ -358,8 +364,17 @@ public final class AjkUdp {
                 // several ports at once: some may be closed on the way
                 for (int k = 0; k < ports.slots; k++) {
                     int way = ports.next(us());
-                    try { socks[(way >> 16) % socks.length].send(new DatagramPacket(init, init.length, ip, way & 0xffff)); }
+                    try {
+                        DatagramSocket s = socks[(way >> 16) % socks.length];
+                        if (quic != null) {
+                            byte[] h = QuicHello.make(quic);     // with every try: this one may have been lost
+                            s.send(new DatagramPacket(h, h.length, ip, way & 0xffff));
+                            greeted.add(way);
+                        }
+                        s.send(new DatagramPacket(init, init.length, ip, way & 0xffff));
+                    }
                     catch (IOException e) { io = e; }
+                    catch (java.security.GeneralSecurityException e) { throw new IOException("crypto init failed: " + e); }
                 }
                 long end = us() + wait;
                 while (answer == null && my == epoch && !closed) {
@@ -370,7 +385,8 @@ public final class AjkUdp {
                 if (answer != null) break;
                 if (us() - t0 > CONNECT_MS * 1000L)
                     throw new IOException(io != null ? "No network for UDP: " + io.getMessage()
-                            : "Server did not answer in time (UDP port, secret or phone clock?)");
+                            : (quic != null ? "Server did not answer in time (UDP port, secret or phone clock? With an SNI it needs rpanel 0.7.5)"
+                                    : "Server did not answer in time (UDP port, secret or phone clock?)"));
                 wait = Math.min(1_200_000, wait * 3 / 2);
             }
         } finally {
@@ -380,8 +396,7 @@ public final class AjkUdp {
         byte[] a = (byte[]) answer[0];
         UdpSession.Cfg c = new UdpSession.Cfg();
         c.window = win;
-        c.windowMax = most;
-        c.sessionCap = Math.max(most, Math.min(32L << 20, Runtime.getRuntime().maxMemory() / 4));
+        c.sessionCap = Math.max(win, Math.min(32L << 20, Runtime.getRuntime().maxMemory() / 4));
         c.peerWindow = UdpSession.u32(a, 17) << 10;
         long allowed = UdpSession.u32(a, 21) * 1000L, own = upMbps * 125_000L;
         c.rate = allowed == 0 ? own : own == 0 ? allowed : Math.min(own, allowed);
@@ -391,6 +406,7 @@ public final class AjkUdp {
         c.ports = ports;
         Live l = new Live();
         l.cid = cid;
+        l.quic = quic;
         l.ip = (InetAddress) answer[1];
         if ((Integer) answer[2] >= 0) ports.proven((Integer) answer[2]);
         try {
@@ -458,6 +474,7 @@ public final class AjkUdp {
         }
         if (socks != null) for (DatagramSocket s : socks) retire(s);
         socks = a;
+        greeted.clear();
     }
 
     /** Holds the lock. Silence: one new source port at a time. The others stay, a network that is full lets only known ones through. */
@@ -467,6 +484,7 @@ public final class AjkUdp {
             DatagramSocket s = open();
             retire(socks[k]);
             socks[k] = s;
+            for (java.util.Iterator<Integer> i = greeted.iterator(); i.hasNext(); ) if (i.next() >> 16 == k) i.remove();
             ports.dropSlot(k);
         } catch (IOException ignored) { }
     }
@@ -496,6 +514,7 @@ public final class AjkUdp {
                 FastChaPoly.mask(pad, b, len);
                 long pn = UdpSession.u32(b, 8);
                 Live l = live;
+                if (l != null ? l.quic != null : waitQuic) b[0] &= 0x3f;
                 if (pn <= UdpSession.PN_MAX) {
                     if (l == null || !same(b, l.cid)) continue;
                     if (l != of) { rx = new ChaCha20Poly1305(l.rxKey); of = l; }
@@ -566,6 +585,16 @@ public final class AjkUdp {
 
     private void send(Live l, byte[] d, int way) {
         l.s.sentTo(way);
+        if (l.quic != null) {
+            UdpSession.dress(d);
+            if (greeted.size() > 4000) greeted.clear();
+            if (greeted.add(way)) {
+                try {
+                    byte[] h = QuicHello.make(l.quic);
+                    outq.offer(new Object[]{socks[(way >> 16) % socks.length], new DatagramPacket(h, h.length, l.ip, way & 0xffff)});
+                } catch (java.security.GeneralSecurityException ignored) { }
+            }
+        }
         outq.offer(new Object[]{socks[(way >> 16) % socks.length], new DatagramPacket(d, d.length, l.ip, way & 0xffff)});
     }
 
@@ -695,6 +724,7 @@ public final class AjkUdp {
             l.s.close(0);
             byte[] bye = l.s.poll(us());                         // the server frees the session at once
             l.s.end(0);
+            if (bye != null && l.quic != null) UdpSession.dress(bye);
             if (bye != null) goodbye(new DatagramPacket(bye, bye.length, l.ip, ports.next(us()) & 0xffff));
             timer.signal();
         } finally {

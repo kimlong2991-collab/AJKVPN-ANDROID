@@ -21,6 +21,8 @@ final class UdpSession {
     static final int BASE = 1200;
     private static final int[] STEPS = {1252, 1322, 1372, 1392, 1432, 1472};
     static final long PN_MAX = 0xF0000000L, PN_INIT = 0xFFFFFFFFL, PN_ACCEPT = 0xFFFFFFFDL, PN_REFUSE = 0xFFFFFFFCL, PN_RESET = 0xFFFFFFFEL;
+    /** Login with an SNI: from here on the packets of both sides look like QUIC, see {@link #dress}. */
+    static final long PN_INIT_QUIC = 0xFFFFFFFBL;
 
     private static final int F_PAD = 0, F_PING = 1, F_ACK = 2, F_DATA = 3, F_FIN = 4, F_MAX = 5, F_RESET = 6, F_DGRAM = 7, F_DCLOSE = 8, F_CLOSE = 9;
     private static final int DG_ADDR = 1, DG_FRAG = 2;
@@ -33,9 +35,7 @@ final class UdpSession {
 
     static final class Cfg {
         int maxPayload = 1472;
-        /** Receive window of a connection: what it starts with, and what it may grow to when the speed needs it. */
-        long window = 4 << 20, windowMax = 16 << 20;
-        long peerWindow = 4 << 20, sessionCap = 32 << 20;
+        long window = 8 << 20, peerWindow = 4 << 20, sessionCap = 32 << 20;
         /** Bytes per second, 0 = only the automatic control. */
         long rate;
         long idleUs = 30_000_000;
@@ -78,7 +78,6 @@ final class UdpSession {
         private final TreeMap<Long, byte[]> seg = new TreeMap<Long, byte[]>();
         private final ArrayDeque<byte[]> ready = new ArrayDeque<byte[]>();
         private long inNext, read, given, end = -1;
-        private long win, grownAt = Long.MIN_VALUE / 2;
         private boolean eofRead, maxQueued, dead;
         /** Signalled when there is something to read, room to write, or the end. */
         java.util.concurrent.locks.Condition cond;
@@ -678,7 +677,7 @@ final class UdpSession {
     Stream openStream() {
         Stream s = new Stream(nextId++);
         s.peerMax = cfg.peerWindow;
-        s.given = s.win = cfg.window;
+        s.given = cfg.window;
         streams.put(s.id, s);
         return s;
     }
@@ -712,7 +711,7 @@ final class UdpSession {
             }
             s.read += v.length;
             held -= v.length;
-            if (s.end < 0 && !s.maxQueued && s.read + s.win >= s.given + s.win / 4) {
+            if (s.end < 0 && !s.maxQueued && s.read + cfg.window >= s.given + cfg.window / 4) {
                 s.maxQueued = true;
                 if (held > cfg.sessionCap) starved.add(s.id); else ctrl.addLast(new Item(I_MAX, s.id));
             }
@@ -891,11 +890,7 @@ final class UdpSession {
                 Stream s = streams.get(it.id);
                 if (s == null) continue;
                 s.maxQueued = false;
-                // a quarter of it used up in less than a round trip (or the first time): too small for this speed
-                if (s.win < cfg.windowMax && (s.grownAt < 0 || now - s.grownAt < srtt) && held <= cfg.sessionCap / 2)
-                    s.win = Math.min(cfg.windowMax, s.win * 2);
-                s.grownAt = now;
-                s.given = Math.max(s.given, s.read + s.win);
+                s.given = Math.max(s.given, s.read + cfg.window);
                 p8(F_MAX);
                 p32(it.id);
                 p64(s.given);
@@ -1046,6 +1041,12 @@ final class UdpSession {
     }
 
     /** cid | pn | body, with the header hidden. */
+    /** The first two bits as in every QUIC packet after the first ones. The session's number then starts with two 0 bits: nothing is lost. */
+    static byte[] dress(byte[] p) {
+        p[0] = (byte) (p[0] & 0x3f | 0x40);
+        return p;
+    }
+
     static byte[] pack(byte[] cid, long num, byte[] body, int[] maskKey) {
         byte[] p = new byte[HDR + body.length];
         System.arraycopy(cid, 0, p, 0, 8);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.5 – UDP: SNI, one receive window
+* versionCode 67, versionName 1.6.5. An SNI needs rpanel 0.7.5 on the server; without one nothing changes.
+* SNI for UDP servers: in the link (`sni=`), in the server's edit window, or for all UDP servers in Settings > UDP transport (empty =
+  server default). Every path then starts with a real QUIC v1 first packet whose TLS ClientHello names the SNI (`core/QuicHello.java`),
+  and all other packets have the first bits of QUIC. No packet gets larger. The protocol is still AJK-UDP, not Hysteria.
+* Receive window is one list again: Automatic, low (1, 2, 4 MB), 8 MB, high (16, 32, 64 MB). It is used from the first byte on.
+
 ## 1.6.4 – UDP: max and low-end receive window
 * versionCode 66, versionName 1.6.4. Settings > UDP transport: RCount and TCount are replaced by two receive window settings.
 * Every connection starts with the low-end window and doubles it up to the max window while the speed needs it.

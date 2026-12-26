@@ -33,18 +33,20 @@ object KhmerStrings {
             "រកទំហំធំបំផុតដែលបណ្តាញទទួល",
         "Largest packet" to
             "Packet ធំបំផុត",
-        "Max receive window" to
-            "Receive window ធំបំផុត",
+        "Receive window" to
+            "ទំហំទទួល (Receive window)",
         "16 MB, enough for 5G" to
             "16 MB គ្រប់គ្រាន់សម្រាប់ 5G",
-        "A fast download can grow up to this" to
-            "ការទាញយកលឿនអាចកើនដល់ទំហំនេះ",
-        "Low-end receive window" to
-            "Receive window ទាបបំផុត",
-        "4 MB, or 1 MB on phones with little memory" to
-            "4 MB ឬ 1 MB សម្រាប់ទូរស័ព្ទ Memory តិច",
-        "Every connection starts with this" to
-            "រាល់ការភ្ជាប់ចាប់ផ្តើមពីទំហំនេះ",
+        "Low: phones with little memory" to
+            "ទាប៖ ទូរស័ព្ទ Memory តិច",
+        "Medium" to
+            "មធ្យម",
+        "High: 5G and fast Wi-Fi" to
+            "ខ្ពស់៖ 5G និង Wi-Fi លឿន",
+        "SNI must be a host name like www.example.com" to
+            "SNI ត្រូវតែជាឈ្មោះ Host ដូចជា www.example.com",
+        "Server default" to
+            "តាម Server",
         "Without any answer the app connects again" to
             "បើគ្មានចម្លើយ App នឹងភ្ជាប់ម្តងទៀត",
         "Larger packets when the network takes them" to

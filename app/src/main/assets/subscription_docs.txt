@@ -133,6 +133,7 @@ dns_type   record type (aliases: dnsrecord, record, qtype). Default txt.
            vdns: txt | null | cname | ns | mx | srv | a | aaaa | caa
 ports      udp only: the server's port range, e.g. 20000-20199 or 1-65535 (missing = only PORT).
 obfs       udp only: obfuscation password of the inbound (from your panel).
+sni        udp: host name shown in the first QUIC packet of every path (missing = off). AJKVPN 1.6.5+, rpanel 0.7.5+.
 pubkey     vdns only, REQUIRED: server Noise public key, 64 hex characters.
 proto      v2ray only: vless | vmess
 net        v2ray only: tcp | ws | grpc | httpupgrade | xhttp (splithttp)

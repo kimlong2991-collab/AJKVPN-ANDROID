@@ -298,6 +298,8 @@ public final class Profile {
             if (!SEC_NONE.equals(security)) throw new IllegalArgumentException("UDP transport requires security None (it is always encrypted)");
             ports = ports == null ? "" : ports.trim();
             obfs = obfs == null ? "" : obfs.trim();
+            sni = sni == null ? "" : sni.trim();
+            if (!AjkUdp.sniOk(sni)) throw new IllegalArgumentException("SNI must be a host name like www.example.com");
             if (!ports.isEmpty()) {
                 if (!ports.matches("\\d{1,5}(\\s*[-:]\\s*\\d{1,5})?")) throw new IllegalArgumentException("Ports must be a range like 20000-20199");
                 String[] a = ports.split("\\s*[-:]\\s*");
