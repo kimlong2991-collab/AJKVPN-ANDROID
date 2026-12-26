@@ -34,7 +34,7 @@ class UdpSheet(private val activity: AppCompatActivity, private val onClosed: ()
             { if (it == 0) "Finds the largest size the network takes" else "Largest packet" }),
         Row(R.drawable.ic_swap, "Receive window", listOf(0, 2, 4, 16, 32, 64), { Store.udpWindow }, { Store.udpWindow = it },
             { if (it == 0) L10n.t("Automatic") else "$it MB" },
-            { if (it == 0) "8 MB, enough for 5G" else "Larger uses more memory" }),
+            { if (it == 0) "16 MB, enough for 5G" else "Larger uses more memory" }),
         Row(R.drawable.ic_swap, "Idle timeout (s)", listOf(15, 30, 60, 120), { Store.udpIdle }, { Store.udpIdle = it },
             { it.toString() }, { "Without any answer the app connects again" }),
         Row(R.drawable.ic_swap, "Path MTU discovery", listOf(1, 0), { if (Store.udpPmtud) 1 else 0 }, { Store.udpPmtud = it == 1 },

@@ -33,8 +33,8 @@ object KhmerStrings {
             "រកទំហំធំបំផុតដែលបណ្តាញទទួល",
         "Largest packet" to
             "Packet ធំបំផុត",
-        "8 MB, enough for 5G" to
-            "8 MB គ្រប់គ្រាន់សម្រាប់ 5G",
+        "16 MB, enough for 5G" to
+            "16 MB គ្រប់គ្រាន់សម្រាប់ 5G",
         "Larger uses more memory" to
             "ធំជាង ប្រើ Memory ច្រើនជាង",
         "Without any answer the app connects again" to

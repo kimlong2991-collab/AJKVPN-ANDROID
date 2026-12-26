@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.1 – UDP: much faster on real 4G / 5G
+* versionCode 63, versionName 1.6.1. Update rpanel to 0.7.1 as well: downloads are controlled by the server.
+* The speed control tells the radio's own delay jumps from a full queue. Before, it slowed itself down again and again.
+* Four UDP sockets instead of one, each with its own thread that decrypts: phones give a socket only a small buffer.
+* Receive window 16 MB when automatic (was 8).
+* While a game or call runs and packets start to wait, it holds back; without a game speed goes first.
+* Measured on an emulated 4G link with changing speed, bursts and 0.5 % loss (60/20 Mbit/s on average, no real phone), 1.6.0 -> 1.6.1:
+  download 26 -> 47-49 Mbit/s, download while a game runs 16 -> 37-49, game ping during it (middle value) 84 -> 85-98 ms.
+
 ## 1.6.0 – new server type: UDP
 * versionCode 62, versionName 1.6.0. Needs rpanel 0.7.0 (inbound type UDP). Other server types are unchanged.
 * `core/UdpSession.java` (engine) and `core/AjkUdp.java` (sockets, ports, login): one encrypted UDP session for the whole phone. App

@@ -37,7 +37,7 @@ public final class AjkUdp {
     /** Path MTU discovery: larger packets when the network takes them. */
     public static volatile boolean pmtud = true;
 
-    private static final int ACTIVE = 16;
+    private static final int ACTIVE = 16, SOCKETS = 4;
     private static final long CONNECT_MS = 8000;
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final SecureRandom RND = new SecureRandom();
@@ -45,7 +45,7 @@ public final class AjkUdp {
     /** One session with its handshake done. */
     private final class Live {
         UdpSession s;
-        byte[] cid;
+        byte[] cid, rxKey;
         InetAddress ip;
     }
 
@@ -54,11 +54,16 @@ public final class AjkUdp {
     private final int[] obfsPad;                                 // guarded by lock, like everything below
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition timer = lock.newCondition(), change = lock.newCondition();
-    private Live live;
+    private volatile Live live;
     private boolean connecting, closed;
     private IOException failure;
     private long failedAt;
-    private DatagramSocket sock;
+    /**
+     * Several source ports: phones give each socket only a small buffer (often 200 KB), which a fast 4G / 5G burst fills in a few ms; and
+     * each has its own thread that decrypts.
+     */
+    private DatagramSocket[] socks;
+    private int sockTurn;
     private final ArrayDeque<Object[]> old = new ArrayDeque<Object[]>();      // {socket, close at}
     private long armed;
     private boolean ticking;
@@ -188,7 +193,7 @@ public final class AjkUdp {
 
     private static long window() {
         long heap = Runtime.getRuntime().maxMemory();
-        long w = (windowMb > 0 ? windowMb : 8) * (1L << 20);
+        long w = (windowMb > 0 ? windowMb : 16) * (1L << 20);
         return Math.max(1L << 20, Math.min(w, heap / 4));
     }
 
@@ -278,7 +283,7 @@ public final class AjkUdp {
                 ip = ips[tries < 3 ? 0 : tries % ips.length];
                 // several ports at once: some may be closed on the way
                 for (int k = 0; k < Math.min(ports.n, tries == 0 ? 4 : 3); k++) {
-                    try { sock.send(new DatagramPacket(init, init.length, ip, ports.next(us()))); }
+                    try { socks[k % socks.length].send(new DatagramPacket(init, init.length, ip, ports.next(us()))); }
                     catch (IOException e) { io = e; }
                 }
                 long end = us() + wait;
@@ -314,7 +319,8 @@ public final class AjkUdp {
         ports.proven((Integer) answer[2]);
         try {
             byte[] salt = cat(nonce, java.util.Arrays.copyOfRange(a, 1, 17));
-            l.s = new UdpSession(c, us(), cid, obfs, AjkChannel.hkdf(secret, salt, "AJK udp c2s"), AjkChannel.hkdf(secret, salt, "AJK udp s2c"));
+            l.s = new UdpSession(c, us(), cid, obfs, AjkChannel.hkdf(secret, salt, "AJK udp c2s"));
+            l.rxKey = AjkChannel.hkdf(secret, salt, "AJK udp s2c");
         } catch (java.security.GeneralSecurityException e) {
             throw new IOException("crypto init failed: " + e);
         }
@@ -346,23 +352,36 @@ public final class AjkUdp {
 
     // ============================================================================================ sockets and threads
 
-    /** Holds the lock. A new source port; the old one still listens for what is under way. */
+    /** Holds the lock. New source ports; the old ones still listen for what is under way. */
     private void openSocket() throws IOException {
-        DatagramSocket s = new DatagramSocket();
-        try { s.setReceiveBufferSize(8 << 20); } catch (Exception ignored) { }
-        try { s.setSendBufferSize(4 << 20); } catch (Exception ignored) { }
-        if (sock != null) old.addLast(new Object[]{sock, us() + 3_000_000});
-        while (old.size() > 4) ((DatagramSocket) old.pollFirst()[0]).close();
-        sock = s;
-        Thread t = new Thread(() -> receive(s), "ajk-udp-in");
-        t.setDaemon(true);
-        t.setPriority(Thread.MAX_PRIORITY);
-        try { t.start(); } catch (Error e) { s.close(); throw new IOException("no thread left"); }
+        DatagramSocket[] a = new DatagramSocket[hop < 0 ? 1 : SOCKETS];
+        int n = 0;
+        try {
+            for (; n < a.length; n++) {
+                DatagramSocket s = a[n] = new DatagramSocket();
+                try { s.setReceiveBufferSize(Integer.getInteger("ajk.rcvbuf", 8 << 20)); } catch (Exception ignored) { }
+                try { s.setSendBufferSize(4 << 20); } catch (Exception ignored) { }
+                Thread t = new Thread(() -> receive(s), "ajk-udp-in");
+                t.setDaemon(true);
+                t.setPriority(Thread.MAX_PRIORITY);
+                t.start();
+            }
+        } catch (IOException | Error e) {                        // no socket or no thread left: go on with what there is
+            if (a[n] != null) a[n].close();
+            if (n == 0) throw new IOException("no UDP socket: " + e.getMessage());
+            a = java.util.Arrays.copyOf(a, n);
+        }
+        if (socks != null) for (DatagramSocket s : socks) old.addLast(new Object[]{s, us() + 3_000_000});
+        while (old.size() > 3 * SOCKETS) ((DatagramSocket) old.pollFirst()[0]).close();
+        socks = a;
     }
 
     private void receive(DatagramSocket s) {
         byte[] b = new byte[2048];
         DatagramPacket d = new DatagramPacket(b, b.length);
+        int[] pad = obfsPad.clone();                             // this thread's own
+        Live of = null;
+        ChaCha20Poly1305 rx = null;
         int errors = 0;
         while (!s.isClosed()) {
             try {
@@ -374,35 +393,44 @@ public final class AjkUdp {
                 try { Thread.sleep(20); } catch (InterruptedException x) { return; }
                 continue;
             }
-            lock.lock();
-            try { packet(b, d.getLength(), d.getAddress(), d.getPort()); }
-            catch (RuntimeException ignored) { }                 // junk from somewhere: keep listening
-            finally { lock.unlock(); }
+            try {
+                int len = d.getLength();
+                if (len < UdpSession.OVERHEAD) continue;
+                FastChaPoly.mask(pad, b, len);
+                long pn = UdpSession.u32(b, 8);
+                Live l = live;
+                if (pn <= UdpSession.PN_MAX) {
+                    if (l == null || !same(b, l.cid)) continue;
+                    if (l != of) { rx = new ChaCha20Poly1305(l.rxKey); of = l; }
+                    byte[] plain = rx.open(pn, b, UdpSession.HDR, len - UdpSession.HDR);
+                    lock.lock();
+                    try {
+                        long now = us();
+                        if (l.s.onPacket(now, pn, plain)) { nudgeAt = 0; moves = 0; }
+                        if (l == live) pump(now);
+                    } finally { lock.unlock(); }
+                } else {
+                    lock.lock();
+                    try { special(b, len, pn, d.getAddress(), d.getPort()); } finally { lock.unlock(); }
+                }
+            } catch (IOException | RuntimeException ignored) { }  // not genuine: keep listening
         }
     }
 
-    private void packet(byte[] b, int len, InetAddress from, int port) {
-        if (len < UdpSession.OVERHEAD) return;
-        FastChaPoly.mask(obfsPad, b, len);
-        long pn = UdpSession.u32(b, 8);
+    /** Holds the lock: login answers and "I do not know you". */
+    private void special(byte[] b, int len, long pn, InetAddress from, int port) {
         if (waitCid != null && same(b, waitCid) && (pn == UdpSession.PN_ACCEPT || pn == UdpSession.PN_REFUSE)) {
             loginAnswer(pn, b, len, from, port);
             return;
         }
         Live l = live;
-        if (l == null || !same(b, l.cid)) return;
-        if (pn == UdpSession.PN_RESET) {                         // the server was restarted: it does not know us any more
-            try {
-                byte[] t = AjkChannel.hmac(obfs, cat("AJK-rst".getBytes(UTF8), l.cid, java.util.Arrays.copyOfRange(b, 12, 20)));
-                int x = len == 36 ? 0 : 1;
-                for (int i = 0; i < 16 && x == 0; i++) x |= t[i] ^ b[20 + i];
-                if (x == 0) l.s.end(0);
-            } catch (java.security.GeneralSecurityException ignored) { }
-            return;
-        }
-        long now = us();
-        if (l.s.onPacket(now, pn, b, len)) { nudgeAt = 0; moves = 0; }
-        pump(now);
+        if (l == null || !same(b, l.cid) || pn != UdpSession.PN_RESET) return;
+        try {                                                    // the server was restarted
+            byte[] t = AjkChannel.hmac(obfs, cat("AJK-rst".getBytes(UTF8), l.cid, java.util.Arrays.copyOfRange(b, 12, 20)));
+            int x = len == 36 ? 0 : 1;
+            for (int i = 0; i < 16 && x == 0; i++) x |= t[i] ^ b[20 + i];
+            if (x == 0) l.s.end(0);
+        } catch (java.security.GeneralSecurityException ignored) { }
     }
 
     private static boolean same(byte[] b, byte[] cid) {
@@ -431,7 +459,8 @@ public final class AjkUdp {
             pkt.setData(d);
             pkt.setAddress(l.ip);
             pkt.setPort(port);
-            sock.send(pkt);
+            sockTurn = (sockTurn + 1) % socks.length;
+            socks[sockTurn].send(pkt);
             return true;
         } catch (IOException | RuntimeException e) {
             return false;
@@ -474,14 +503,14 @@ public final class AjkUdp {
         } finally {
             ticking = false;
             armed = 0;
-            if (!connecting && sock != null && (closed || live == null || live.s.dead >= 0)) closeSockets();
+            if (!connecting && socks != null && (closed || live == null || live.s.dead >= 0)) closeSockets();
             lock.unlock();
         }
     }
 
     private void closeSockets() {
-        if (sock != null) sock.close();
-        sock = null;
+        if (socks != null) for (DatagramSocket s : socks) s.close();
+        socks = null;
         for (Object[] o : old) ((DatagramSocket) o[0]).close();
         old.clear();
     }

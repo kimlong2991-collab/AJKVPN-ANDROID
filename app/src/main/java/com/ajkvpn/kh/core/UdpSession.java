@@ -154,7 +154,7 @@ final class UdpSession {
     final Cfg cfg;
     private final byte[] cid;
     private final int[] maskKey;
-    private final ChaCha20Poly1305 tx, rx;
+    private final ChaCha20Poly1305 tx;
     // ---- packets in: ranges {hi, lo}, newest first
     private final ArrayList<long[]> ranges = new ArrayList<long[]>();
     private long floor, largestAt;
@@ -179,10 +179,14 @@ final class UdpSession {
     private long rttvar, latest, minRttAt, reorder = 2_000;
     // ---- speed (BBR: the measured delivery rate, not loss, decides)
     private static final int STARTUP = 0, DRAIN = 1, CRUISE = 2, PROBE_RTT = 3;
+    /** Lowest round trip of this and the last quarter second: above minRtt = a queue; the rest is the radio's own jumping. */
+    private long low, lowBefore, lowAt;
+    /** Average delivery rate: the peak is too much for a link whose speed changes all the time while a game runs. */
+    private double avg;
     private int mode = STARTUP;
     private long delivered, deliveredAt, firstAt, appLimit, round, roundEnd, fullBw, roundRtt = NEVER, cycleAt, probeRttEnd, pace;
     private int fullN, cycle = 2;
-    private final ArrayDeque<long[]> bw = new ArrayDeque<long[]>();           // {round, bytes/s}, falling
+    private final ArrayDeque<long[]> bw = new ArrayDeque<long[]>();           // {round, bytes/s, time}, falling
     private double loss;
     private long gameUntil, gameT;
     private int gameN;
@@ -203,14 +207,14 @@ final class UdpSession {
     private final byte[] out = new byte[2048];
     private int at;
 
-    UdpSession(Cfg cfg, long now, byte[] cid, byte[] maskKey, byte[] txKey, byte[] rxKey) {
+    UdpSession(Cfg cfg, long now, byte[] cid, byte[] maskKey, byte[] txKey) {
         this.cfg = cfg;
         this.cid = cid;
         this.maskKey = FastChaPoly.maskKey(maskKey);
         this.tx = new ChaCha20Poly1305(txKey);
-        this.rx = new ChaCha20Poly1305(rxKey);
         long rtt = Math.max(1_000, Math.min(1_000_000, cfg.rttUs));
-        srtt = latest = minRtt = rtt;
+        srtt = latest = minRtt = low = lowBefore = rtt;
+        lowAt = now;
         rttvar = rtt / 4;
         largestAt = lastRx = lastEl = minRttAt = deliveredAt = firstAt = cycleAt = gameT = now;
         mss = Math.min(BASE, cfg.maxPayload);
@@ -219,16 +223,14 @@ final class UdpSession {
 
     // ============================================================================================ packets in
 
-    /** [p] is the packet with its header already shown. False = not genuine, or seen before. */
-    boolean onPacket(long now, long num, byte[] p, int len) {
+    /** [b] is the packet's decrypted content (done by the receiving threads, outside the lock). False = seen before. */
+    boolean onPacket(long now, long num, byte[] b) {
         if (dead >= 0 || num == 0 || num > PN_MAX || num <= floor) return false;
         for (int i = 0; i < ranges.size(); i++) {
             long[] r = ranges.get(i);
             if (num > r[0]) break;
             if (num >= r[1]) return false;
         }
-        byte[] b;
-        try { b = rx.open(num, p, HDR, len - HDR); } catch (java.io.IOException e) { return false; }
         if (num > (ranges.isEmpty() ? floor : ranges.get(0)[0])) largestAt = now;
         note(num);
         lastRx = now;
@@ -382,6 +384,8 @@ final class UdpSession {
             rttvar = (rttvar * 3 + Math.abs(srtt - r)) / 4;
             srtt = (srtt * 7 + r) / 8;
             roundRtt = Math.min(roundRtt, r);
+            if (now > lowAt + 250_000) { lowBefore = low; low = r; lowAt = now; }
+            low = Math.min(low, r);
             if (r <= minRtt) { minRtt = r; minRttAt = now; }
         }
         long took = Math.max(1, Math.max(now - newest.deliveredAt, newest.time - newest.firstAt));
@@ -395,23 +399,35 @@ final class UdpSession {
         if (took >= minRtt / 2) {
             long rate = (long) ((delivered - newest.delivered) * 1e6 / took);
             if (!newest.appLimited || rate > maxBw()) {
+                avg = avg == 0 ? rate : avg + (rate - avg) * Math.min(1, got / Math.max(1, avg / 4));   // over about a quarter second
                 while (!bw.isEmpty() && bw.peekLast()[1] <= rate) bw.pollLast();
-                bw.addLast(new long[]{round, rate});
+                bw.addLast(new long[]{round, rate, now});
             }
         }
-        while (bw.size() > 1 && bw.peekFirst()[0] + 10 < round) bw.pollFirst();
+        while (bw.size() > 1 && bw.peekFirst()[0] + 10 < round && bw.peekFirst()[2] + 2_000_000 < now) bw.pollFirst();
         control(now, newRound, newest.appLimited);
         detect(now);
     }
 
     private long maxBw() { return bw.isEmpty() ? 0 : bw.peekFirst()[1]; }
+    /** The rate to work with now. */
+    private long speed(long now) { return careful(now) ? Math.min(maxBw(), (long) (avg * 1.1)) : maxBw(); }
     private long bdp() { return (long) (maxBw() * (double) minRtt / 1e6); }
+
+    /** Bytes for how far the round trip jumps by itself on a mobile link (blocks, repeats at the antenna), without the queue. */
+    private long jumps(long now) {
+        long l = Math.min(low, lowBefore), queue = Math.max(0, l - minRtt);
+        long j = Math.max(0, Math.min(150_000, srtt + 2 * rttvar - l));
+        // a game runs: what already waits in the queue counts. Otherwise speed goes first.
+        j = gaming(now) ? Math.min(j, 60_000) - 2 * queue : j - queue / 2;
+        return (long) (speed(now) * (double) Math.max(0, j) / 1e6);
+    }
 
     private void control(long now, boolean newRound, boolean app) {
         switch (mode) {
             case STARTUP:
                 if (newRound) {
-                    boolean q = roundRtt != NEVER && roundRtt > minRtt * 3 / 2 + 15_000;
+                    boolean q = roundRtt != NEVER && roundRtt > (gaming(now) ? minRtt * 3 / 2 + 15_000 : minRtt * 2 + 50_000);
                     roundRtt = NEVER;
                     if (!app) {
                         if (maxBw() > fullBw * 5 / 4) { fullBw = maxBw(); fullN = 0; } else fullN++;
@@ -429,7 +445,13 @@ final class UdpSession {
                 break;
             }
             case PROBE_RTT:
-                if (now >= probeRttEnd) {
+                // the time counts from when the queue is really empty: measured too early, a queue would pass for the distance
+                if (probeRttEnd == 0) {
+                    if (inflight <= cwnd(now) || now > minRttAt + 12_000_000) {
+                        probeRttEnd = now + 60_000 + minRtt;
+                        roundRtt = NEVER;
+                    }
+                } else if (now >= probeRttEnd) {
                     minRtt = Math.max(1, Math.min(roundRtt, latest));
                     minRttAt = now;
                     mode = fullBw > 0 ? CRUISE : STARTUP;
@@ -446,24 +468,27 @@ final class UdpSession {
         }
         if (mode == CRUISE && now > minRttAt + 10_000_000) {
             if (app) {
-                minRtt = Math.min(srtt, latest);
+                minRtt = Math.min(low, lowBefore);
                 minRttAt = now;
             } else {
                 mode = PROBE_RTT;
                 roundRtt = NEVER;
-                probeRttEnd = now + 100_000 + srtt;
+                probeRttEnd = 0;
             }
         }
     }
 
     private boolean gaming(long now) { return now < gameUntil; }
 
+    /** A game or call runs and something waits in the queue: hold back. With an empty queue there is no reason to. */
+    private boolean careful(long now) { return gaming(now) && Math.min(low, lowBefore) > minRtt + 6_000; }
+
     private long rate(long now) {
-        long first = 32L * 1200 * 1_000_000 / Math.max(1_000, srtt), m = maxBw(), r;
+        long first = 32L * 1200 * 1_000_000 / Math.max(1_000, srtt), m = speed(now), r;
         if (m == 0) r = first;
         else {
-            boolean game = gaming(now);
-            double g = mode == STARTUP ? (game ? 1.8 : 2.77) : mode == DRAIN ? 0.4 : mode == PROBE_RTT ? 1
+            boolean game = careful(now);
+            double g = mode == STARTUP ? (gaming(now) ? 1.8 : 2.77) : mode == DRAIN ? 0.4 : mode == PROBE_RTT ? 1
                     : cycle == 0 ? (game ? 1.1 : 1.25) : cycle == 1 ? (game ? 0.85 : 0.75) : 1;
             r = (long) (m * g);
             if (mode == STARTUP) r = Math.max(r, first);
@@ -474,14 +499,15 @@ final class UdpSession {
 
     private long cwnd(long now) {
         if (ptoCount >= 2) return 2 * 1452;                      // nothing comes back: only ask, do not flood
-        long m = maxBw();
+        long m = speed(now);
         if (m == 0) return 32 * 1452;
-        long b = bdp(), w;
+        long b = (long) (m * (double) minRtt / 1e6), w;
         if (mode == PROBE_RTT) w = b / 2;
-        else if (mode == STARTUP) w = Math.max(b * 29 / 10, 32 * 1452) + 16 * 1452;
+        else if (mode == STARTUP) w = Math.max(b * 29 / 10 + 2 * jumps(now), 32 * 1452) + 16 * 1452;
         // a game or a call runs: hardly anything may wait in the queue at the antenna
-        else if (gaming(now)) w = b * 5 / 4 + (long) (m * (double) Math.min(rttvar, 8_000) / 1e6) + 4 * 1452;
-        else w = b * 2 + 8 * 1452;
+        else if (careful(now)) w = b * 9 / 8 + jumps(now) + 6 * 1452;
+        else if (gaming(now)) w = b * 5 / 4 + jumps(now) + 8 * 1452;
+        else w = b * 2 + 2 * jumps(now) + 16 * 1452;
         return Math.max(w, MIN_CWND);
     }
 
@@ -1075,6 +1101,7 @@ final class UdpSession {
             if (p.state == S_FLY) lose(now, p, false);
         }
         bw.clear();
+        avg = 0;
         fullBw = 0;
         fullN = 0;
         mode = STARTUP;
@@ -1092,6 +1119,6 @@ final class UdpSession {
 
     String debug(long now) {
         return "mode=" + mode + " bw=" + maxBw() + " min=" + minRtt + " srtt=" + srtt + " inflight=" + inflight + " cwnd=" + cwnd(now)
-                + " mss=" + mss + " loss=" + loss + " streams=" + streams.size() + " flows=" + flows.size();
+                + " mss=" + mss + " loss=" + (int) (loss * 1000) + " low=" + low + "/" + lowBefore + " var=" + rttvar + " avg=" + (long) avg + " game=" + gaming(now) + " careful=" + careful(now) + " streams=" + streams.size() + " flows=" + flows.size();
     }
 }
