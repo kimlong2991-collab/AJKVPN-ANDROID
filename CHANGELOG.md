@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.2 – UDP: "fast for 1-2 seconds, then no internet"
+* versionCode 64, versionName 1.6.2. rpanel 0.7.2 is recommended; the main fix is in the app.
+* 1.6.1 used up to 64 paths (4 sockets x 16 server ports) and kept opening new ones. Networks that allow a phone only a few UDP
+  connections then dropped everything. Now 4 paths, proven before use; working ones are kept, a new one is tried about once a minute.
+* A path counts as alive only when the server confirms what was sent on it; 300 ms without that and it is left out.
+* Silence: one new source port at a time, the known paths are asked first.
+* Network "changes" reported by Android that are none (also right after the VPN starts) no longer reset the measured speed.
+* Sending has its own thread: a busy radio no longer holds up what comes in.
+* Automatic packet size up to 1400 (was 1500).
+* Emulated 60 Mbit/s link that allows 12 paths (no real phone), Mbit/s per second: 1.6.1 "25 64 11 0 0 0 0", 1.6.2 "26 69 57 57 55 58 56".
+
 ## 1.6.1 – UDP: much faster on real 4G / 5G
 * versionCode 63, versionName 1.6.1. Update rpanel to 0.7.1 as well: downloads are controlled by the server.
 * The speed control tells the radio's own delay jumps from a full queue. Before, it slowed itself down again and again.

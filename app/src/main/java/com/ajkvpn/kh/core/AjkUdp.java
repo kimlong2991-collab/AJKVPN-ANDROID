@@ -37,7 +37,7 @@ public final class AjkUdp {
     /** Path MTU discovery: larger packets when the network takes them. */
     public static volatile boolean pmtud = true;
 
-    private static final int ACTIVE = 16, SOCKETS = 4;
+    private static final int SOCKETS = 4;
     private static final long CONNECT_MS = 8000;
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final SecureRandom RND = new SecureRandom();
@@ -63,18 +63,23 @@ public final class AjkUdp {
      * each has its own thread that decrypts.
      */
     private DatagramSocket[] socks;
-    private int sockTurn;
     private final ArrayDeque<Object[]> old = new ArrayDeque<Object[]>();      // {socket, close at}
     private long armed;
     private boolean ticking;
     private int epoch;
     private long movedAt = Long.MIN_VALUE / 2, nudgeAt;
-    private int moves;
     /** The handshake that is waiting for its answer. */
     private byte[] waitCid, waitNonce;
     private Object[] answer;
     private final Ports ports;
-    private final DatagramPacket pkt = new DatagramPacket(new byte[0], 0);
+    /**
+     * Packets on their way to the sender thread. A phone's radio can be busy for a while and send() then waits; it must not hold up what
+     * comes in. Full = dropped, like in any network queue.
+     */
+    private final java.util.concurrent.ArrayBlockingQueue<Object[]> outq = new java.util.concurrent.ArrayBlockingQueue<Object[]>(1024);
+    private String home = "";
+    private int resets;
+    private long resetAt;
 
     AjkUdp(Profile p) {
         this.p = p;
@@ -91,85 +96,141 @@ public final class AjkUdp {
     // ============================================================================================ server ports
 
     /**
-     * Which of the server's ports the next packet goes to. Only ports that have answered carry data; new ones are tried with a small
-     * test packet first, so a port that a network blocks never costs a connection any time.
+     * The ways to the server. A way = one of our sockets + one server port (slot << 16 | port), and for a mobile network each is a UDP
+     * connection of its own. Many networks allow a phone only a few of them and silently drop the rest ("fast for two seconds, then no
+     * internet"), so there are few, only ways that have answered carry data, one that works is kept, and new ones are tried seldom.
      */
     private static final class Ports implements UdpSession.PortWatch {
-        final int lo, n, want;
+        final int lo, n, want, slots;
         final int every = hop;
         final Random rnd = new Random();
         final java.util.ArrayList<Integer> good = new java.util.ArrayList<Integer>();
-        final HashMap<Integer, Long> testing = new HashMap<Integer, Long>();
-        final HashMap<Integer, Integer> misses = new HashMap<Integer, Integer>();
-        final HashMap<Integer, Long> bad = new HashMap<Integer, Long>();
-        int turn, slot;
-        long moveAt;
+        /** What worked before the last {@link #forget}: tried again first. */
+        private int[] before = new int[0];
+        private final int[] cand;
+        private long candAt;
+        /** The one way being tested, or -1. */
+        private int testing = -1;
+        private long testAt, nextTest, wait = 500_000, moveAt;
+        /** way -> {losses in a row, hits of all ways when they began, when they began} */
+        private final HashMap<Integer, long[]> misses = new HashMap<Integer, long[]>();
+        private final HashMap<Integer, Long> bad = new HashMap<Integer, Long>();
+        private long hits;
+        private int turn;
 
         Ports(int lo, int hi) {
             this.lo = lo;
             this.n = hi - lo + 1;
-            this.want = every == 0 ? Math.min(n, ACTIVE) : 1;
+            this.slots = every < 0 ? 1 : SOCKETS;
+            this.want = every == 0 ? SOCKETS : 1;
+            this.cand = new int[slots];
         }
 
-        private int fresh(long now) {
-            for (int i = 0; i < 60; i++) {
-                int c = lo + rnd.nextInt(n);
-                Long until = bad.get(c);
-                if ((until == null || until < now) && !good.contains(c) && !testing.containsKey(c)) return c;
+        private int fresh(int slot, long now) {
+            int port = lo;
+            for (int i = 0; i < 40; i++) {
+                port = lo + rnd.nextInt(n);
+                Long until = bad.get(port);
+                if ((until == null || until < now) && !good.contains(slot << 16 | port)) break;
             }
-            bad.clear();
-            return lo + rnd.nextInt(n);
+            return slot << 16 | port;
         }
 
-        /** Nothing is known any more (another network, or silence). */
-        void forget() { good.clear(); testing.clear(); misses.clear(); bad.clear(); }
+        /** Not sure any more (another network, or silence): the old ways are asked first, together with a few new ones. */
+        void forget() {
+            if (!good.isEmpty()) {
+                before = new int[good.size()];
+                for (int i = 0; i < before.length; i++) before[i] = good.get(i);
+            }
+            good.clear();
+            misses.clear();
+            bad.clear();
+            testing = -1;
+            candAt = 0;
+        }
+
+        /** This socket is gone. */
+        void dropSlot(int slot) {
+            for (int i = good.size() - 1; i >= 0; i--) if (good.get(i) >> 16 == slot) good.remove(i);
+            int k = 0;
+            for (int w : before) if (w >> 16 != slot) before[k++] = w;
+            before = java.util.Arrays.copyOf(before, k);
+            candAt = 0;
+        }
 
         int next(long now) {
-            if (n == 1) return lo;
-            if (good.isEmpty()) return fresh(now);
-            turn = (turn + 1) % good.size();
-            return good.get(turn);
-        }
-
-        /** A port to try now, or -1. */
-        int test(long now) {
-            if (n == 1 || good.isEmpty() || n <= good.size()) return -1;
-            for (java.util.Iterator<Long> it = testing.values().iterator(); it.hasNext(); ) if (it.next() + 3_000_000 < now) it.remove();
-            boolean more = good.size() + testing.size() < want;
-            // the set itself moves on over the whole range all the time
-            boolean move = every >= 0 && now > moveAt && testing.isEmpty();
-            if (!more && !move) return -1;
-            if (!more) moveAt = now + (every > 0 ? every * 1_000_000L : 2_000_000);
-            int c = fresh(now);
-            testing.put(c, now);
-            return c;
-        }
-
-        void proven(int port) {
-            if (port < lo || port >= lo + n) return;
-            misses.remove(port);
-            boolean tested = testing.remove(port) != null;
-            if (good.contains(port)) return;
-            if (good.size() < want) good.add(port);
-            else if (tested) { slot = (slot + 1) % good.size(); good.set(slot, port); }
-        }
-
-        @Override public void result(int port, boolean arrived) {
-            if (n == 1) return;
-            if (arrived) { proven(port); return; }
-            if (testing.remove(port) != null) {
-                // lost once is bad luck, twice is a closed port
-                Integer m = misses.get(port);
-                if (m != null || rnd.nextInt(3) > 0) bad.put(port, us() + 60_000_000L);
-                else misses.put(port, 1);
-                return;
+            turn = (turn + 1) & 0xffffff;
+            if (!good.isEmpty()) {
+                // The older a way, the more it carries (4 : 3 : 2 : 1). Some networks end a UDP connection after a while or some MB: used
+                // alike, all would end in the same moment.
+                int k = good.size(), x = turn * 7 % (k * (k + 1) / 2), i = 0;
+                while (x >= k - i) x -= k - i++;
+                return good.get(i);
             }
-            Integer m = misses.get(port);
-            misses.put(port, m == null ? 1 : m + 1);
-            if (m != null && m >= 3 && good.size() > 1) {        // the others get through and this one stopped
-                misses.remove(port);
-                good.remove((Integer) port);
-                bad.put(port, us() + 120_000_000L);
+            if (now > candAt) {
+                for (int i = 0; i < slots; i++) cand[i] = fresh(i, now);
+                candAt = now + 1_000_000;
+            }
+            if (before.length > 0 && (turn & 1) == 0) return before[(turn >> 1) % before.length];
+            return cand[(before.length > 0 ? turn >> 1 : turn) % slots];
+        }
+
+        /** A way to try now with a small packet, or -1. One at a time, and seldom when nothing new gets through. */
+        int test(long now) {
+            if (good.isEmpty()) return -1;
+            if (testing >= 0) {
+                if (now < testAt + 2_000_000) return -1;
+                failed(now);
+            }
+            boolean more = good.size() < want, move = every >= 0 && n > 1 && now > moveAt;
+            if (now < nextTest || !(more || move)) return -1;
+            if (move && !more) moveAt = now + (every > 0 ? every : 60) * 1_000_000L;
+            int slot = 0;
+            if (more) {                                          // a socket without a way
+                boolean[] used = new boolean[slots];
+                for (int w : good) used[w >> 16] = true;
+                while (slot < slots - 1 && used[slot]) slot++;
+            } else slot = good.get(0) >> 16;                     // the oldest one is replaced
+            testAt = now;
+            return testing = fresh(slot, now);
+        }
+
+        private void failed(long now) {
+            if (testing >= 0 && n > 1) bad.put(testing & 0xffff, now + 60_000_000);
+            testing = -1;
+            nextTest = now + wait;
+            wait = Math.min(60_000_000, wait * 2);
+        }
+
+        /** The server answers here: its answers only take ways that our packets took a moment ago. */
+        void heard(int way) {
+            if (way >= 0 && good.size() < want && !bad.containsKey(way & 0xffff)) proven(way);
+        }
+
+        void proven(int way) {
+            int port = way & 0xffff;
+            if (port < lo || port >= lo + n || way >> 16 >= slots) return;
+            misses.remove(way);
+            boolean tested = way == testing;
+            if (tested) { testing = -1; wait = 500_000; }
+            if (good.contains(way)) return;
+            if (good.isEmpty() || moveAt == 0) moveAt = us() + (every > 0 ? every : 60) * 1_000_000L;
+            if (good.size() < want) good.add(way);
+            else if (tested) { good.remove(0); good.add(way); }
+        }
+
+        @Override public void result(int way, boolean arrived) {
+            if (arrived) { hits++; proven(way); return; }
+            if (way == testing) { failed(us()); return; }
+            if (!good.contains(way)) return;
+            long[] m = misses.get(way);
+            if (m == null) misses.put(way, m = new long[]{0, hits, us()});
+            // the others get through and this one stopped. The last one always stays.
+            if (++m[0] >= 3 && us() > m[2] + 300_000 && hits >= m[1] + 2 && good.size() > 1) {
+                misses.remove(way);
+                good.remove((Integer) way);
+                nextTest = Math.min(nextTest, us() + 200_000);
+                if (n > 1) bad.put(way & 0xffff, us() + 60_000_000);
             }
         }
     }
@@ -198,7 +259,7 @@ public final class AjkUdp {
     }
 
     private static int maxPayload(InetAddress ip) {
-        int m = !pmtud ? UdpSession.BASE + 28 : mtu > 0 ? Math.max(mtu, UdpSession.BASE + 28) : 1500;
+        int m = !pmtud ? UdpSession.BASE + 28 : mtu > 0 ? Math.max(mtu, UdpSession.BASE + 28) : 1400;
         return Math.max(UdpSession.BASE, m - (ip instanceof java.net.Inet6Address ? 48 : 28));
     }
 
@@ -223,7 +284,6 @@ public final class AjkUdp {
                 live = l;
                 failure = null;
                 nudgeAt = 0;
-                moves = 0;
                 startTimer();
                 pump(us());
                 return l;
@@ -272,18 +332,19 @@ public final class AjkUdp {
         answer = null;
         int my = epoch;
         long t0 = us(), wait = 250_000;
-        HashMap<Integer, Long> at = new HashMap<Integer, Long>();
-        openSocket();
+        home = AjkChannel.localIpNow();
+        openSockets();
         ports.forget();
         IOException io = null;
         try {
             for (int tries = 0; ; tries++) {
                 if (closed) throw new IOException("closed");
-                if (my != epoch) { my = epoch; openSocket(); }             // the network changed meanwhile
+                if (my != epoch) { my = epoch; openSockets(); }            // the network changed meanwhile
                 ip = ips[tries < 3 ? 0 : tries % ips.length];
                 // several ports at once: some may be closed on the way
-                for (int k = 0; k < Math.min(ports.n, tries == 0 ? 4 : 3); k++) {
-                    try { socks[k % socks.length].send(new DatagramPacket(init, init.length, ip, ports.next(us()))); }
+                for (int k = 0; k < ports.slots; k++) {
+                    int way = ports.next(us());
+                    try { socks[(way >> 16) % socks.length].send(new DatagramPacket(init, init.length, ip, way & 0xffff)); }
                     catch (IOException e) { io = e; }
                 }
                 long end = us() + wait;
@@ -316,7 +377,7 @@ public final class AjkUdp {
         Live l = new Live();
         l.cid = cid;
         l.ip = (InetAddress) answer[1];
-        ports.proven((Integer) answer[2]);
+        if ((Integer) answer[2] >= 0) ports.proven((Integer) answer[2]);
         try {
             byte[] salt = cat(nonce, java.util.Arrays.copyOfRange(a, 1, 17));
             l.s = new UdpSession(c, us(), cid, obfs, AjkChannel.hkdf(secret, salt, "AJK udp c2s"));
@@ -352,29 +413,50 @@ public final class AjkUdp {
 
     // ============================================================================================ sockets and threads
 
-    /** Holds the lock. New source ports; the old ones still listen for what is under way. */
-    private void openSocket() throws IOException {
-        DatagramSocket[] a = new DatagramSocket[hop < 0 ? 1 : SOCKETS];
+    private DatagramSocket open() throws IOException {
+        DatagramSocket s = new DatagramSocket();
+        try { s.setReceiveBufferSize(Integer.getInteger("ajk.rcvbuf", 8 << 20)); } catch (Exception ignored) { }
+        try { s.setSendBufferSize(4 << 20); } catch (Exception ignored) { }
+        try {
+            Thread t = new Thread(() -> receive(s), "ajk-udp-in");
+            t.setDaemon(true);
+            t.setPriority(Thread.MAX_PRIORITY);
+            t.start();
+        } catch (Error e) { s.close(); throw new IOException("no thread left"); }
+        return s;
+    }
+
+    private void retire(DatagramSocket s) {
+        old.addLast(new Object[]{s, us() + 5_000_000});
+        while (old.size() > SOCKETS) ((DatagramSocket) old.pollFirst()[0]).close();
+    }
+
+    /** Holds the lock. For a login: all new. */
+    private void openSockets() throws IOException {
+        DatagramSocket[] a = new DatagramSocket[ports.slots];
         int n = 0;
         try {
-            for (; n < a.length; n++) {
-                DatagramSocket s = a[n] = new DatagramSocket();
-                try { s.setReceiveBufferSize(Integer.getInteger("ajk.rcvbuf", 8 << 20)); } catch (Exception ignored) { }
-                try { s.setSendBufferSize(4 << 20); } catch (Exception ignored) { }
-                Thread t = new Thread(() -> receive(s), "ajk-udp-in");
-                t.setDaemon(true);
-                t.setPriority(Thread.MAX_PRIORITY);
-                t.start();
-            }
-        } catch (IOException | Error e) {                        // no socket or no thread left: go on with what there is
-            if (a[n] != null) a[n].close();
+            for (; n < a.length; n++) a[n] = open();
+        } catch (IOException e) {                                // no socket or no thread left: go on with what there is
             if (n == 0) throw new IOException("no UDP socket: " + e.getMessage());
             a = java.util.Arrays.copyOf(a, n);
         }
-        if (socks != null) for (DatagramSocket s : socks) old.addLast(new Object[]{s, us() + 3_000_000});
-        while (old.size() > 3 * SOCKETS) ((DatagramSocket) old.pollFirst()[0]).close();
+        if (socks != null) for (DatagramSocket s : socks) retire(s);
         socks = a;
     }
+
+    /** Holds the lock. Silence: one new source port at a time. The others stay, a network that is full lets only known ones through. */
+    private void renewSocket() {
+        int k = renew++ % socks.length;
+        try {
+            DatagramSocket s = open();
+            retire(socks[k]);
+            socks[k] = s;
+            ports.dropSlot(k);
+        } catch (IOException ignored) { }
+    }
+
+    private int renew;
 
     private void receive(DatagramSocket s) {
         byte[] b = new byte[2048];
@@ -406,24 +488,29 @@ public final class AjkUdp {
                     lock.lock();
                     try {
                         long now = us();
-                        if (l.s.onPacket(now, pn, plain)) { nudgeAt = 0; moves = 0; }
+                        if (l.s.onPacket(now, pn, plain) && l == live) ports.heard(way(s, d.getPort()));
                         if (l == live) pump(now);
                     } finally { lock.unlock(); }
                 } else {
                     lock.lock();
-                    try { special(b, len, pn, d.getAddress(), d.getPort()); } finally { lock.unlock(); }
+                    try { special(s, b, len, pn, d.getAddress(), d.getPort()); } finally { lock.unlock(); }
                 }
             } catch (IOException | RuntimeException ignored) { }  // not genuine: keep listening
         }
     }
 
     /** Holds the lock: login answers and "I do not know you". */
-    private void special(byte[] b, int len, long pn, InetAddress from, int port) {
+    private void special(DatagramSocket on, byte[] b, int len, long pn, InetAddress from, int port) {
         if (waitCid != null && same(b, waitCid) && (pn == UdpSession.PN_ACCEPT || pn == UdpSession.PN_REFUSE)) {
-            loginAnswer(pn, b, len, from, port);
+            loginAnswer(pn, b, len, from, way(on, port));
             return;
         }
         Live l = live;
+        if (l != null && pn == UdpSession.PN_ACCEPT && same(b, l.cid)) {
+            int w = way(on, port);                               // the same answer over another way: that one works too
+            if (w >= 0) ports.proven(w);
+            return;
+        }
         if (l == null || !same(b, l.cid) || pn != UdpSession.PN_RESET) return;
         try {                                                    // the server was restarted
             byte[] t = AjkChannel.hmac(obfs, cat("AJK-rst".getBytes(UTF8), l.cid, java.util.Arrays.copyOfRange(b, 12, 20)));
@@ -431,6 +518,11 @@ public final class AjkUdp {
             for (int i = 0; i < 16 && x == 0; i++) x |= t[i] ^ b[20 + i];
             if (x == 0) l.s.end(0);
         } catch (java.security.GeneralSecurityException ignored) { }
+    }
+
+    private int way(DatagramSocket on, int port) {
+        for (int i = 0; socks != null && i < socks.length; i++) if (socks[i] == on) return i << 16 | port;
+        return -1;
     }
 
     private static boolean same(byte[] b, byte[] cid) {
@@ -446,25 +538,28 @@ public final class AjkUdp {
         boolean busy = false;
         while ((d = l.s.poll(now)) != null) {
             busy = true;
-            if (!send(l, d, ports.next(now))) break;             // no network right now: the repeats go on until there is one
+            send(l, d, ports.next(now));
         }
         int test;
-        while (busy && l.s.dead < 0 && (test = ports.test(now)) >= 0) if (!send(l, l.s.test(now), test)) break;
+        if (busy && l.s.dead < 0 && (test = ports.test(now)) >= 0) send(l, l.s.test(now), test);
         if (l.s.nextTimeout(now) < armed) timer.signal();
     }
 
-    private boolean send(Live l, byte[] d, int port) {
-        l.s.sentTo(port);
+    private void send(Live l, byte[] d, int way) {
+        l.s.sentTo(way);
+        outq.offer(new Object[]{socks[(way >> 16) % socks.length], new DatagramPacket(d, d.length, l.ip, way & 0xffff)});
+    }
+
+    private static final Object[] STOP = new Object[0];
+
+    private void sender() {
         try {
-            pkt.setData(d);
-            pkt.setAddress(l.ip);
-            pkt.setPort(port);
-            sockTurn = (sockTurn + 1) % socks.length;
-            socks[sockTurn].send(pkt);
-            return true;
-        } catch (IOException | RuntimeException e) {
-            return false;
-        }
+            Object[] o;
+            while ((o = outq.take()) != STOP) {
+                try { ((DatagramSocket) o[0]).send((DatagramPacket) o[1]); }
+                catch (IOException | RuntimeException ignored) { }   // no network right now: the repeats go on until there is one
+            }
+        } catch (InterruptedException ignored) { }
     }
 
     private void startTimer() {
@@ -474,6 +569,11 @@ public final class AjkUdp {
         t.setPriority(Thread.MAX_PRIORITY);
         t.start();
         ticking = true;
+        outq.clear();
+        Thread o = new Thread(this::sender, "ajk-udp-send");
+        o.setDaemon(true);
+        o.setPriority(Thread.MAX_PRIORITY);
+        o.start();
     }
 
     private void tick() {
@@ -483,16 +583,18 @@ public final class AjkUdp {
                 long now = us();
                 while (!old.isEmpty() && (Long) old.peekFirst()[1] <= now) ((DatagramSocket) old.pollFirst()[0]).close();
                 long silent = live.s.silentFor(now);
+                if (silent == 0) nudgeAt = 0;
                 // Nothing comes back: another source port and other server ports often get through where the old ones do not
-                if (silent > 2_500_000 && now >= nudgeAt) {
-                    nudgeAt = now + Math.min(8_000_000, 2_500_000 + silent / 2);
+                long most = Math.max(1_200_000, Math.min(2_500_000, 6 * live.s.srtt));
+                if (silent > most && now >= nudgeAt) {
+                    nudgeAt = now + Math.min(8_000_000, most + silent / 2);
                     ports.forget();
-                    try { openSocket(); } catch (IOException ignored) { }
+                    renewSocket();
                     live.s.ask();
                 }
                 pump(now);
                 long t = live.s.nextTimeout(us());
-                if (silent > 0 || live.s.silentFor(now) > 0) t = Math.min(t, now + 500_000);
+                if (silent > 0 || live.s.silentFor(now) > 0) t = Math.min(t, now + 200_000);
                 if (!old.isEmpty()) t = Math.min(t, (Long) old.peekFirst()[1]);
                 armed = t;
                 long wait = t - us();
@@ -503,6 +605,8 @@ public final class AjkUdp {
         } finally {
             ticking = false;
             armed = 0;
+            outq.clear();
+            outq.offer(STOP);
             if (!connecting && socks != null && (closed || live == null || live.s.dead >= 0)) closeSockets();
             lock.unlock();
         }
@@ -527,8 +631,16 @@ public final class AjkUdp {
             Live l = live;
             if (l == null || l.s.dead >= 0) return;
             long now = us();
+            String ip = AjkChannel.localIpNow();
+            boolean other = !ip.equals(home);
+            home = ip;
+            if (now - resetAt > 40_000_000 || other) resets = 0;
+            if (now - resetAt > 1_500_000) resets++;             // several events of one change count once
+            resetAt = now;
             boolean unheard = l.s.lastRx < movedAt;
-            if ((unheard && now - movedAt > 2_500_000) || ++moves > 6) {
+            // Asked before and nothing came, or the internet check fails again and again although packets come: log in anew
+            if ((unheard && now - movedAt > 2_500_000) || resets > 3) {
+                resets = 0;
                 l.s.end(0);
                 timer.signal();
                 return;
@@ -536,8 +648,8 @@ public final class AjkUdp {
             if (!unheard) movedAt = now;
             nudgeAt = now + 2_500_000;
             ports.forget();
-            try { openSocket(); } catch (IOException ignored) { }
-            l.s.moved(now);
+            // Android reports "changes" that are none (also right after the VPN starts): then nothing learned is thrown away
+            if (other) l.s.moved(now); else l.s.ask();
             pump(now);
         } finally {
             lock.unlock();
@@ -564,7 +676,7 @@ public final class AjkUdp {
             l.s.close(0);
             byte[] bye = l.s.poll(us());                         // the server frees the session at once
             l.s.end(0);
-            if (bye != null) goodbye(new DatagramPacket(bye, bye.length, l.ip, ports.next(us())));
+            if (bye != null) goodbye(new DatagramPacket(bye, bye.length, l.ip, ports.next(us()) & 0xffff));
             timer.signal();
         } finally {
             lock.unlock();
@@ -593,7 +705,7 @@ public final class AjkUdp {
 
     String debug() {
         lock.lock();
-        try { return live == null ? "-" : live.s.debug(us()); } finally { lock.unlock(); }
+        try { return live == null ? "-" : "ways=" + ports.good + " test=" + ports.testing + " silent=" + live.s.silentFor(us()) / 1000 + " rxage=" + (us() - live.s.lastRx) / 1000 + " " + live.s.debug(us()); } finally { lock.unlock(); }
     }
 
     // ============================================================================================ connections

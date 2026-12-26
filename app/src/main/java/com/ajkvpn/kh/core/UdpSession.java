@@ -234,7 +234,6 @@ final class UdpSession {
         if (num > (ranges.isEmpty() ? floor : ranges.get(0)[0])) largestAt = now;
         note(num);
         lastRx = now;
-        silentSince = NEVER;
         long delay;
         try { delay = frames(now, b); } catch (IndexOutOfBoundsException e) { delay = ACK_DATA_US; }
         if (delay != NEVER) {
@@ -374,6 +373,8 @@ final class UdpSession {
         if (newest == null) return;
         if (spurious) reorder = Math.min(reorder + 2_000 + srtt / 16, srtt / 2 + 4_000);
         ptoCount = 0;
+        // Only this is a sign of life: the server got something. Packets that merely arrive say nothing about the way there.
+        silentSince = NEVER;
         delivered += got;
         deliveredAt = now;
         loss *= Math.pow(0.98, Math.max(1, Math.min(50, got / 1200)));
@@ -545,9 +546,9 @@ final class UdpSession {
             if (cfg.ports != null) cfg.ports.result(p.port, false);
             return;
         }
+        if (!probe && cfg.ports != null) cfg.ports.result(p.port, false);
         if (count && !probe) {
             loss += (1 - loss) * 0.02;
-            if (cfg.ports != null) cfg.ports.result(p.port, false);
             if (p.size > BASE + 28 && ++bigLost >= 12 && mss > BASE) {
                 // large packets stopped getting through (another path): back to the size that always does
                 mss = Math.min(BASE, cfg.maxPayload);
@@ -849,7 +850,7 @@ final class UdpSession {
         for (int i = 0; i < n; i++) { p32(ranges.get(i)[0]); p32(ranges.get(i)[1]); }
         pending = 0;
         ackDue = NEVER;
-        return n < ranges.size() ? 0 : hi;
+        return hi;                                               // the older ones were told many times already
     }
 
     private static int dgramLen(DOut o) { return 10 + (o.f.known ? 0 : o.f.host.length + 3) + (o.cnt > 0 ? 2 : 0) + o.len; }
@@ -1063,7 +1064,7 @@ final class UdpSession {
                 lose(now, p, false);
                 if (++n >= 2 && !all) break;
             }
-            probes = 2;
+            probes = all ? 4 : 2;                                // one for every way
             lastEl = now;
         }
         if (silentSince != NEVER && now > silentSince + cfg.idleUs) end(0);
@@ -1086,7 +1087,7 @@ final class UdpSession {
         return t;
     }
 
-    /** Microseconds since the first packet that still waits for any sign of life; 0 = all is well. */
+    /** Microseconds since the first packet after the last confirmed one; 0 = all is well. */
     long silentFor(long now) { return silentSince == NEVER ? 0 : now - silentSince; }
 
     /** Other ports are used from now on: ask again at once. */
@@ -1118,7 +1119,7 @@ final class UdpSession {
     }
 
     String debug(long now) {
-        return "mode=" + mode + " bw=" + maxBw() + " min=" + minRtt + " srtt=" + srtt + " inflight=" + inflight + " cwnd=" + cwnd(now)
+        return "mode=" + mode + " pto=" + ptoCount + " probes=" + probes + " pn=" + pn + " acked=" + largestAcked + " bw=" + maxBw() + " min=" + minRtt + " srtt=" + srtt + " inflight=" + inflight + " cwnd=" + cwnd(now)
                 + " mss=" + mss + " loss=" + (int) (loss * 1000) + " low=" + low + "/" + lowBefore + " var=" + rttvar + " avg=" + (long) avg + " game=" + gaming(now) + " careful=" + careful(now) + " streams=" + streams.size() + " flows=" + flows.size();
     }
 }

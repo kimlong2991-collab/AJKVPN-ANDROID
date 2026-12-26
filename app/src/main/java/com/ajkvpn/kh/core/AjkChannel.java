@@ -258,6 +258,9 @@ public final class AjkChannel {
     private static volatile String localIpCache;
 
     /** This device's own address on its network (first non-loopback IPv4/IPv6, VPN tun skipped); "127.0.0.1" if none. */
+    /** Looks again: the phone may be on another network now. */
+    static String localIpNow() { localIpCache = null; return localIp(); }
+
     static String localIp() {
         String c = localIpCache;
         if (c != null) return c;
